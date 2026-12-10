@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
+import type { Point, PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
 import { roundClock } from "@/game/round-clock";
 import { rowStyle } from "@/game/row-style";
+import { pickTarget } from "./aim";
 import { errorMessage, sendCommand } from "./commands";
 import { PilotPortrait } from "./pilot-portrait";
 import { ChargeControl, Joystick } from "./touch-controls";
@@ -43,6 +44,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const player = viewer.role === "player" ? players.find((entry) => entry.id === viewer.playerId) : undefined;
   const stageWinner = players.find((entry) => entry.id === match.winnerId);
   const [feedback, setFeedback] = useState("");
+  const [aim, setAim] = useState<Point | null>(null);
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
   const previousHealth = useRef<number | null>(null);
@@ -146,13 +148,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const beyondStorm = Math.hypot(player.position.x, player.position.y) > match.stormRadius;
   const hasBounty = match.bountyTargetId === player.id;
   const signature = rowStyle(player.id, player.character);
-  const target = players.reduce<{ name: string; id: string; distance: number } | null>((closest, other) => {
-    if (other.id === player.id || other.id === player.allyId) return closest;
-    const distance = Math.hypot(other.position.x - player.position.x, other.position.y - player.position.y);
-    if (distance > 15) return closest;
-    if (closest && (distance > closest.distance || (distance === closest.distance && other.id > closest.id))) return closest;
-    return { name: other.name, id: other.id, distance };
-  }, null);
+  const target = pickTarget(player, players, aim);
   return shell("LIVE", (
     <div className="controller-combat">
       <section className={`controller-hud rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
@@ -166,7 +162,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`font-sql text-sm font-bold ${player.hp <= 30 ? "text-signal" : "text-supabase"}`}>{player.hp} HP</span>
-            <StormMap player={player} target={players.find((entry) => entry.id === target?.id)} radius={match.stormRadius} danger={beyondStorm} />
+            <StormMap player={player} players={players} target={target ?? undefined} radius={match.stormRadius} danger={beyondStorm} />
           </div>
         </div>
         <meter min={0} max={100} value={player.hp} aria-label="Health" className="sr-only" />
@@ -174,7 +170,8 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
           <div className={`h-full rounded-full transition-[width] ${player.hp <= 30 ? "bg-signal" : "bg-supabase"}`} style={{ width: `${player.hp}%` }} />
         </div>
         <div className="mt-3 flex items-center justify-between gap-2 font-sql text-[10px] tracking-wide uppercase">
-          <span className={beyondStorm ? "text-signal" : "text-white/55"}>{beyondStorm ? "Outside safe zone" : `${players.length} rows standing`}</span>
+          <span className="text-white/65">{players.length} rows alive</span>
+          {beyondStorm && <span className="font-bold text-signal">Outside safe zone</span>}
           {time.stormIn > 0 && <span className="text-white/65">Storm in {time.stormIn}s</span>}
           {damage && <span className="font-bold text-signal">−{damage.amount} HP</span>}
           {hasBounty && <span className="font-bold text-amber">Bounty on you</span>}
@@ -182,14 +179,16 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
       </section>
 
       <p className="controller-aim truncate text-center font-sql text-xs text-white/65">
-        {target ? <>Auto-aim <strong className="text-supabase">{target.name}</strong> · Release to fire</> : "Auto-aim · Move closer to a rival"}
+        {target ? <>{aim ? "Aiming at" : "Auto-aim"} <strong className="text-supabase">{target.name}</strong></>
+          : aim ? "No rival in that direction" : "Move closer, then hold and drag Fire"}
       </p>
       <div className="controller-move">
         <Joystick matchId={matchId} />
       </div>
       <div className="controller-fire">
         <ChargeControl matchId={matchId} ready={!remaining(viewer.fireReadyAt, now)}
-          chargingSince={player.chargingSince} now={now} refresh={refresh} onProblem={setFeedback} />
+          chargingSince={player.chargingSince} now={now} refresh={refresh} onProblem={setFeedback}
+          onAim={setAim} resolveTarget={(direction) => pickTarget(player, players, direction)?.id ?? null} />
       </div>
 
       <button type="button" data-shield-active={shieldActive} className={actionButton + " controller-shield flex min-h-14 items-center justify-between border-sky/50 bg-sky/10 text-sky active:scale-[.98]"}
@@ -202,14 +201,24 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
       </button>
       <p role="status" className="controller-feedback min-h-8 py-2 text-sm text-white/75">{feedback}</p>
       <div className="controller-tools">
+        <details className="controller-roster rounded-xl border border-white/20">
+          <summary className="cursor-pointer px-3 py-2 text-xs font-bold">{players.length} rows alive</summary>
+          <ul className="grid max-h-36 gap-1 overflow-y-auto px-3 pb-2 text-xs">
+            {players.map((row) => <li key={row.id} className="flex min-w-0 items-center justify-between gap-2">
+              <span className="truncate">{rowStyle(row.id, row.character).symbol} {row.name}{row.id === player.id ? " (you)" : row.id === player.allyId ? " (ally)" : ""}</span>
+              <span className="shrink-0 font-sql">{row.hp} HP</span>
+            </li>)}
+          </ul>
+        </details>
         <AlliancePanel viewer={viewer} player={player} players={players} now={now} busy={busy} act={act} matchId={matchId} />
       </div>
     </div>
   ));
 }
 
-function StormMap({ player, target, radius, danger }: {
+function StormMap({ player, players, target, radius, danger }: {
   player: PlayerState;
+  players: PlayerState[];
   target?: PlayerState;
   radius: number;
   danger: boolean;
@@ -221,6 +230,10 @@ function StormMap({ player, target, radius, danger }: {
         style={{ width: `${Math.min(100, radius / 32 * 100)}%`, aspectRatio: 1 }} />
       <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full bg-white transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"
         style={{ left: `${50 + player.position.x / 64 * 100}%`, top: `${50 + player.position.y / 64 * 100}%` }} />
+      {players.filter((row) => row.id !== player.id && row.id !== target?.id).map((row) => (
+        <span key={row.id} aria-hidden className={`absolute size-1 -translate-1/2 rounded-full transition-[left,top] duration-200 ease-linear ${row.id === player.allyId ? "bg-alliance" : "bg-white/55"}`}
+          style={{ left: `${50 + row.position.x / 64 * 100}%`, top: `${50 + row.position.y / 64 * 100}%` }} />
+      ))}
       {target && <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full border border-signal transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"
         style={{ left: `${50 + target.position.x / 64 * 100}%`, top: `${50 + target.position.y / 64 * 100}%` }} />}
     </div>
@@ -245,16 +258,25 @@ function AlliancePanel({ viewer, player, players, now, busy, act, matchId }: All
   const nearby = players.filter((entry) =>
     entry.id !== player.id && !entry.allyId
       && Math.hypot(entry.position.x - player.position.x, entry.position.y - player.position.y) <= 12,
-  ).sort((first, second) => first.name.localeCompare(second.name));
+  ).sort((first, second) =>
+    Math.hypot(first.position.x - player.position.x, first.position.y - player.position.y)
+    - Math.hypot(second.position.x - player.position.x, second.position.y - player.position.y));
+  const nearest = nearby[0];
   const allianceWait = remaining(viewer.allyReadyAt, now);
 
   return (
     <details open={incoming.length > 0 || Boolean(ally)} className="rounded-xl border border-alliance/30 bg-alliance/5">
       <summary className="flex min-h-12 cursor-pointer items-center justify-between px-4 font-bold text-alliance">
-        <span>Alliance</span>
+        <span>{ally ? `Ally: ${ally.name}` : outgoing ? "Invite sent" : incoming.length ? "Alliance request" : "Alliances"}</span>
         {incoming.length > 0 ? <span className="text-xs">{incoming.length} invitation{incoming.length === 1 ? "" : "s"}</span> : null}
       </summary>
       <div className="grid gap-2 px-4 pb-4">
+        {!ally && !outgoing && !incoming.length && !allianceWait && nearest && (
+          <button className={actionButton + " border-alliance/55 bg-alliance/10 text-alliance"} disabled={busy}
+            onClick={() => void act(() => sendCommand("request_alliance", matchId, { p_target_id: nearest.id }), `Invite sent to ${nearest.name}.`)}>
+            Invite nearest · {nearest.name}
+          </button>
+        )}
         {ally ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 truncate text-sm text-alliance">Linked with {ally.name}</span>
@@ -280,7 +302,7 @@ function AlliancePanel({ viewer, player, players, now, busy, act, matchId }: All
               <p className="text-sm text-white/65">Alliances available in {Math.ceil(allianceWait / 1_000)}s.</p>
             ) : nearby.length ? (
               <ul className="grid max-h-52 gap-2 overflow-y-auto">
-                {nearby.map((candidate) => (
+                {nearby.slice(incoming.length ? 0 : 1).map((candidate) => (
                   <li key={candidate.id}>
                     <button className={actionButton + " flex w-full justify-between gap-3 border-alliance/25"} disabled={busy}
                       onClick={() => void act(() => sendCommand("request_alliance", matchId, { p_target_id: candidate.id }), "Invitation sent.")}>

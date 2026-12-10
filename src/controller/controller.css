@@ -207,3 +207,33 @@
   --helmet-shape: polygon(24% 0, 76% 0, 100% 34%, 88% 88%, 50% 100%, 12% 88%, 0 34%);
   --visor-shape: polygon(0 2%, 100% 2%, 92% 58%, 58% 58%, 58% 100%, 42% 100%, 42% 58%, 8% 58%);
 }
+
+.controller-shot-wave {
+  position: absolute;
+  inset: 7%;
+  border: 3px solid var(--color-supabase);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: controller-fire-wave .38s ease-out both;
+}
+@keyframes controller-fire-wave {
+  from { transform: scale(.85); opacity: 1; box-shadow: 0 0 1.3rem var(--color-supabase); }
+  to { transform: scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .controller-shot-wave { animation: none; display: none; }
+}
+.controller-tools { display: grid; align-content: start; gap: .35rem; }
+.controller-roster summary { min-height: 2rem; }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .controller-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .controller-tools > details[open] { grid-column: 1 / -1; }
+  .controller-tools > details > summary {
+    min-height: 44px;
+    padding: .35rem .5rem;
+    font-size: .73rem;
+  }
+}

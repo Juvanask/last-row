@@ -113,6 +113,7 @@ export interface Rpc {
   move_intent: Command<{ p_x: number; p_y: number }>;
   begin_charge: Command;
   release_charge: Command;
+  release_charge_aimed: Command<{ p_target_id: UUID | null }>;
   activate_shield: Command;
   request_alliance: Command<{ p_target_id: UUID }>;
   respond_alliance: Command<{ p_request_id: UUID; p_accept: boolean }>;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { GameRpcError } from "@/game/client";
 import type { Point } from "@/game/contracts";
 import { errorMessage, sendCommand } from "./commands";
 
@@ -153,24 +154,30 @@ type ChargeProps = {
   now: number;
   refresh: () => Promise<void>;
   onProblem: (message: string) => void;
+  onAim: (direction: Point | null) => void;
+  resolveTarget: (direction: Point) => string | null;
 };
 
-export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onProblem }: ChargeProps) {
+export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onProblem, onAim, resolveTarget }: ChargeProps) {
   const pointer = useRef<number | "keyboard" | null>(null);
   const begin = useRef<Promise<boolean> | null>(null);
   const releasing = useRef(false);
   const [heldSince, setHeldSince] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [firing, setFiring] = useState(0);
+  const [aim, setAim] = useState<Point | null>(null);
+  const aimRef = useRef<Point | null>(null);
+  const aimOrigin = useRef<Point | null>(null);
   const [firedAt, setFiredAt] = useState<number | null>(null);
   const canStart = ready && (firedAt === null || now - firedAt >= 1_250);
   const elapsed = now - (chargingSince ? Date.parse(chargingSince) : heldSince ?? now);
   const percentage = Math.min(100, Math.max(0, elapsed / 16));
   const overheated = elapsed > 2_200;
-  const callbacks = useRef({ onProblem, refresh, now, chargingSince });
+  const callbacks = useRef({ onProblem, refresh, now, chargingSince, onAim, resolveTarget });
   const localHold = useRef<number | null>(null);
   useEffect(() => {
-    callbacks.current = { onProblem, refresh, now, chargingSince };
-  }, [onProblem, refresh, now, chargingSince]);
+    callbacks.current = { onProblem, refresh, now, chargingSince, onAim, resolveTarget };
+  }, [onProblem, refresh, now, chargingSince, onAim, resolveTarget]);
 
   function start(id: number | "keyboard") {
     if (pointer.current !== null || releasing.current || (!canStart && !chargingSince)) return;
@@ -189,9 +196,24 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
         });
   }
 
+  function aimAt(event: PointerEvent<HTMLButtonElement>) {
+    if (pointer.current !== event.pointerId || !aimOrigin.current) return;
+    const direction = stickVector(event.clientX - aimOrigin.current.x, event.clientY - aimOrigin.current.y);
+    const next = direction === neutral ? null : direction;
+    aimRef.current = next;
+    setAim(next);
+    callbacks.current.onAim(next);
+  }
+
   function release() {
     if (pointer.current === null) return;
     pointer.current = null;
+    const direction = aimRef.current;
+    const targetId = direction ? callbacks.current.resolveTarget(direction) : null;
+    aimRef.current = null;
+    aimOrigin.current = null;
+    setAim(null);
+    callbacks.current.onAim(null);
     const started = begin.current;
     begin.current = null;
     setHeldSince(null);
@@ -199,10 +221,19 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     setSubmitting(true);
     const heldMs = localHold.current === null ? 0 : performance.now() - localHold.current;
     localHold.current = null;
+    if (heldMs >= 200) setFiring((pulse) => pulse + 1);
     void (async () => {
       try {
         if (!await started) return;
-        const result = await sendCommand("release_charge", matchId, {});
+        const result = direction
+          ? await sendCommand("release_charge_aimed", matchId, { p_target_id: targetId }).catch((error: unknown) => {
+              if (error instanceof GameRpcError && error.code === "PGRST202") {
+                callbacks.current.onProblem("Directional aim isn't active in this room. Using auto-aim.");
+                return sendCommand("release_charge", matchId, {});
+              }
+              throw error;
+            })
+          : await sendCommand("release_charge", matchId, {});
         if (!result.ok) callbacks.current.onProblem(errorMessage[result.code]);
         else if (heldMs >= 200 || callbacks.current.chargingSince) setFiredAt(callbacks.current.now);
         void callbacks.current.refresh();
@@ -239,7 +270,9 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
           start(event.pointerId);
+          if (pointer.current === event.pointerId) aimOrigin.current = { x: event.clientX, y: event.clientY };
         }}
+        onPointerMove={aimAt}
         onPointerUp={(event) => { if (pointer.current === event.pointerId) release(); }}
         onPointerCancel={(event) => { if (pointer.current === event.pointerId) release(); }}
         onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) release(); }}
@@ -261,11 +294,13 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
           backgroundImage: `conic-gradient(var(--color-${overheated ? "signal" : "supabase"}) var(--charge-progress), transparent 0%)`,
         } as CSSProperties}>
         <span className="absolute inset-2 rounded-full border border-supabase/30 bg-arena" />
-        <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase">
-          {submitting ? "Firing" : overheated ? "Overheat" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}
+        {firing > 0 && <span key={firing} aria-hidden className="controller-shot-wave" />}
+        <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase"
+          style={aim ? { transform: `translate(${aim.x * 18}px, ${aim.y * 18}px)` } : undefined}>
+          {submitting ? "Firing" : overheated ? "Overheat" : aim ? "Aiming" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}
         </span>
       </button>
-      <span className="font-sql text-xs tracking-[0.22em] text-supabase">ATTACK</span>
+      <span className="font-sql text-xs tracking-[0.14em] text-supabase">AIM / FIRE</span>
     </div>
   );
 }
