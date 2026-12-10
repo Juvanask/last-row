@@ -237,3 +237,64 @@
     font-size: .73rem;
   }
 }
+
+.controller-reticle {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.75rem;
+  padding: .35rem .6rem;
+  border: 1px solid color-mix(in srgb, var(--color-white) 24%, transparent);
+  border-radius: .65rem;
+  font-family: var(--font-sql);
+}
+.controller-reticle[data-locked="true"] { border-color: var(--color-supabase); }
+.controller-crosshair { color: var(--color-supabase); font-size: 1.65rem; line-height: 1; }
+.controller-reticle p { font-size: .56rem; letter-spacing: .08em; text-transform: uppercase; }
+.controller-reticle strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; }
+.controller-shot-result { margin-left: auto; font-weight: 800; font-size: .65rem; color: var(--color-signal); white-space: nowrap; }
+.controller-stick-pad, .controller-trigger-pad {
+  box-shadow: inset 0 0 0 5px color-mix(in srgb, currentColor 13%, transparent), 0 6px 0 #0005;
+}
+.controller-stick-pad { color: var(--color-sky); }
+.controller-trigger-pad { color: var(--color-supabase); }
+.controller-shot-wave {
+  z-index: 2;
+  inset: 3%;
+  background: color-mix(in srgb, var(--color-supabase) 48%, transparent);
+}
+.controller-shot-wave span {
+  position: absolute;
+  inset: 26%;
+  clip-path: polygon(50% 0, 59% 36%, 100% 15%, 72% 47%, 100% 52%, 68% 61%, 79% 100%, 52% 72%, 28% 100%, 34% 63%, 0 59%, 31% 43%, 16% 13%, 41% 37%);
+  background: #edfff6;
+}
+.controller-row-list { display: grid; gap: .3rem; padding: 0 .35rem .35rem; max-height: 7.4rem; overflow-y: auto; }
+.controller-row-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  gap: .16rem .45rem;
+  padding: .3rem .4rem;
+  border-radius: .35rem;
+  text-align: left;
+  font-size: .69rem;
+  background: color-mix(in srgb, var(--color-white) 8%, transparent);
+  border: 1px solid transparent;
+}
+.controller-row-card[aria-pressed="true"] { border-color: var(--color-supabase); color: var(--color-supabase); }
+.controller-row-card:not(:disabled):hover { border-color: var(--color-sky); }
+.controller-row-health { grid-column: 1 / -1; height: .16rem; background: color-mix(in srgb, var(--color-white) 20%, transparent); }
+.controller-row-health span { display: block; height: 100%; background: var(--color-supabase); }
+.controller-rotate-note { grid-area: note; text-align: center; font-size: .68rem; }
+@media (orientation: portrait) {
+  .controller-combat { grid-template-areas: "hud hud" "aim aim" "move fire" "shield shield" "feedback feedback" "tools tools" "note note"; }
+}
+@media (orientation: landscape) {
+  .controller-rotate-note { display: none; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .controller-tools { display: grid; grid-template-columns: minmax(0, 1fr); max-height: max(5.1rem, calc(100dvh - 13rem)); }
+  .controller-row-list { max-height: 4rem; }
+  .controller-combat .controller-pad { width: min(100%, clamp(6rem, 42dvh, 10.5rem)); }
+}

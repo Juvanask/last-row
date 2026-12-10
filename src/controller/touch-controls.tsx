@@ -135,7 +135,7 @@ export function Joystick({ matchId }: { matchId: string }) {
         onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) stop(); }}
         onKeyDown={pressKey} onKeyUp={(event) => { if (key.current === event.key) stop(); }} onBlur={() => { if (key.current) stop(); }}
         data-active={thumb.x !== 0 || thumb.y !== 0}
-        className="controller-pad relative grid touch-none select-none place-items-center rounded-full border border-sky/40 bg-sky/5 outline-none focus-visible:ring-2 focus-visible:ring-sky">
+        className="controller-pad controller-stick-pad relative grid touch-none select-none place-items-center rounded-full border border-sky/40 bg-sky/5 outline-none focus-visible:ring-2 focus-visible:ring-sky">
         <span aria-hidden className="absolute inset-[17%] rounded-full border border-sky/20" />
         <span aria-hidden className="absolute inset-x-3 h-px bg-sky/20" />
         <span aria-hidden className="absolute inset-y-3 w-px bg-sky/20" />
@@ -154,11 +154,12 @@ type ChargeProps = {
   now: number;
   refresh: () => Promise<void>;
   onProblem: (message: string) => void;
+  lockedTargetId: string | null;
   onAim: (direction: Point | null) => void;
   resolveTarget: (direction: Point) => string | null;
 };
 
-export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onProblem, onAim, resolveTarget }: ChargeProps) {
+export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onProblem, onAim, resolveTarget, lockedTargetId }: ChargeProps) {
   const pointer = useRef<number | "keyboard" | null>(null);
   const begin = useRef<Promise<boolean> | null>(null);
   const releasing = useRef(false);
@@ -173,11 +174,11 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
   const elapsed = now - (chargingSince ? Date.parse(chargingSince) : heldSince ?? now);
   const percentage = Math.min(100, Math.max(0, elapsed / 16));
   const overheated = elapsed > 2_200;
-  const callbacks = useRef({ onProblem, refresh, now, chargingSince, onAim, resolveTarget });
+  const callbacks = useRef({ onProblem, refresh, now, chargingSince, onAim, resolveTarget, lockedTargetId });
   const localHold = useRef<number | null>(null);
   useEffect(() => {
-    callbacks.current = { onProblem, refresh, now, chargingSince, onAim, resolveTarget };
-  }, [onProblem, refresh, now, chargingSince, onAim, resolveTarget]);
+    callbacks.current = { onProblem, refresh, now, chargingSince, onAim, resolveTarget, lockedTargetId };
+  }, [onProblem, refresh, now, chargingSince, onAim, resolveTarget, lockedTargetId]);
 
   function start(id: number | "keyboard") {
     if (pointer.current !== null || releasing.current || (!canStart && !chargingSince)) return;
@@ -209,7 +210,8 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     if (pointer.current === null) return;
     pointer.current = null;
     const direction = aimRef.current;
-    const targetId = direction ? callbacks.current.resolveTarget(direction) : null;
+    const lockedTarget = callbacks.current.lockedTargetId;
+    const targetId = direction ? callbacks.current.resolveTarget(direction) : lockedTarget;
     aimRef.current = null;
     aimOrigin.current = null;
     setAim(null);
@@ -225,7 +227,7 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     void (async () => {
       try {
         if (!await started) return;
-        const result = direction
+        const result = direction || lockedTarget
           ? await sendCommand("release_charge_aimed", matchId, { p_target_id: targetId }).catch((error: unknown) => {
               if (error instanceof GameRpcError && error.code === "PGRST202") {
                 callbacks.current.onProblem("Directional aim isn't active in this room. Using auto-aim.");
@@ -287,14 +289,14 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
           if (pointer.current === "keyboard") release();
         }}
         onBlur={() => { if (pointer.current === "keyboard") release(); }}
-        className="controller-pad relative grid touch-none select-none place-items-center rounded-full border border-supabase/50 bg-supabase/10 focus-visible:outline-2 focus-visible:outline-supabase aria-disabled:opacity-45"
+        className="controller-pad controller-trigger-pad relative grid touch-none select-none place-items-center rounded-full border border-supabase/50 bg-supabase/10 focus-visible:outline-2 focus-visible:outline-supabase aria-disabled:opacity-45"
         data-active={holding}
         style={{
           "--charge-progress": `${percentage}%`,
           backgroundImage: `conic-gradient(var(--color-${overheated ? "signal" : "supabase"}) var(--charge-progress), transparent 0%)`,
         } as CSSProperties}>
         <span className="absolute inset-2 rounded-full border border-supabase/30 bg-arena" />
-        {firing > 0 && <span key={firing} aria-hidden className="controller-shot-wave" />}
+        {firing > 0 && <span key={firing} aria-hidden className="controller-shot-wave"><span /></span>}
         <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase"
           style={aim ? { transform: `translate(${aim.x * 18}px, ${aim.y * 18}px)` } : undefined}>
           {submitting ? "Firing" : overheated ? "Overheat" : aim ? "Aiming" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}

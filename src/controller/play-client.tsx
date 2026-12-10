@@ -40,7 +40,7 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
   const [loading, setLoading] = useState(true);
   const joinAttempt = useRef<{ room: string; handle: string; character: Character; id: string } | null>(null);
   const joinInProgress = useRef(false);
-  const { snapshot, error, refresh } = useMatch(matchId);
+  const { snapshot, frame, error, refresh } = useMatch(matchId);
 
   useEffect(() => {
     let active = true;
@@ -123,7 +123,7 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
   }
 
   if (matchId && snapshot?.matchId === matchId) {
-    return <PlayerConsole snapshot={snapshot} error={error} refresh={refresh} onLeave={chooseRoom} />;
+    return <PlayerConsole snapshot={snapshot} frame={frame} error={error} refresh={refresh} onLeave={chooseRoom} />;
   }
 
   return (

@@ -333,6 +333,21 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
               <a href="/">New match</a>
             </section>
           )}
+          {!finished && (
+            <aside className="arena-live-rows" aria-label="Rows still alive">
+              <h2>{players.length} rows alive</h2>
+              <ol>
+                {players.map((player) => {
+                  const style = rowStyle(player.id, player.character);
+                  return <li key={player.id}>
+                    <span className="arena-live-name"><span aria-hidden style={{ color: style.color }}>{style.symbol}</span> {player.name}</span>
+                    <strong>{player.hp}</strong>
+                    <span className="arena-live-hp" aria-hidden><span style={{ width: `${player.hp}%`, background: style.color }} /></span>
+                  </li>;
+                })}
+              </ol>
+            </aside>
+          )}
           <section className="arena-ledger" aria-label="Live database events">
             <h2>Database events</h2>
             <ol>{activity.slice(0, 4).map((entry) => (

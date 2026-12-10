@@ -17,6 +17,9 @@ const blue = new THREE.Color("#7cc4ff");
 
 const particleSlots = 1_400;
 const lineSlots = 192;
+const beamLifetime = 0.47;
+const beamGeometry = new THREE.CylinderGeometry(1, 1, 1, 6);
+const worldUp = new THREE.Vector3(0, 1, 0);
 const capacity = 100;
 const columns = new THREE.CylinderGeometry(0.57, 0.86, 1, 6);
 const tops = new THREE.CylinderGeometry(0.68, 0.78, 0.13, 6);
@@ -59,6 +62,8 @@ function ArenaGeometry({ snapshot, frame, labels }: {
   const storm = useRef<THREE.Group>(null!);
   const particles = useRef<THREE.Points>(null!);
   const lines = useRef<THREE.LineSegments>(null!);
+  const beams = useRef<THREE.InstancedMesh>(null!);
+  const beamDirection = useMemo(() => new THREE.Vector3(), []);
   const motions = useRef(new Map<string, Motion>());
   const bursts = useRef<Burst[]>([]);
   const rays = useRef<Ray[]>([]);
@@ -114,7 +119,14 @@ function ArenaGeometry({ snapshot, frame, labels }: {
         if (from && to) {
           const color = effect.blocked ? blue : red;
           rays.current.push(bolt(from, to, now, color));
-          rays.current.push(bolt(from, to, now, white, 4.12));
+          for (let index = 0; index < 12; index++) {
+            const angle = index * Math.PI * 2 / 12;
+            bursts.current.push({
+              x: to.x, z: to.y, y: 4,
+              vx: Math.cos(angle) * 5, vz: Math.sin(angle) * 5, vy: 2 + index % 4,
+              born: now, color: index % 3 ? color : white,
+            });
+          }
           shake.current = Math.max(shake.current, effect.blocked ? 0.18 : 0.3);
         }
       } else if (effect.kind === "allied" || effect.kind === "betrayed") {
@@ -250,16 +262,25 @@ function ArenaGeometry({ snapshot, frame, labels }: {
     particles.current.geometry.attributes.position.needsUpdate = true;
     particles.current.geometry.attributes.color.needsUpdate = true;
 
-    rays.current = rays.current.filter((ray) => now - ray.born < 0.3).slice(-lineSlots);
-    let segment = 0;
+    rays.current = rays.current.filter((ray) => now - ray.born < beamLifetime).slice(-lineSlots);
+    let beamIndex = 0;
     for (const ray of rays.current) {
-      const offset = segment++ * 6;
-      ray.from.toArray(buffers.segments, offset);
-      ray.to.toArray(buffers.segments, offset + 3);
-      shade.copy(ray.color).multiplyScalar(2.1 * (1 - (now - ray.born) / 0.3));
-      shade.toArray(buffers.segmentColors, offset);
-      shade.toArray(buffers.segmentColors, offset + 3);
+      const fade = 1 - (now - ray.born) / beamLifetime;
+      beamDirection.subVectors(ray.to, ray.from);
+      const distance = beamDirection.length();
+      if (distance === 0) continue;
+      scratch.quaternion.setFromUnitVectors(worldUp, beamDirection.multiplyScalar(1 / distance));
+      scratch.position.addVectors(ray.from, ray.to).multiplyScalar(0.5);
+      scratch.scale.set(0.18 * fade, distance, 0.18 * fade);
+      scratch.updateMatrix();
+      beams.current.setMatrixAt(beamIndex, scratch.matrix);
+      beams.current.setColorAt(beamIndex++, shade.copy(ray.color).multiplyScalar(1.4 + fade * 2));
     }
+    beams.current.count = beamIndex;
+    beams.current.instanceMatrix.needsUpdate = true;
+    if (beams.current.instanceColor) beams.current.instanceColor.needsUpdate = true;
+
+    let segment = 0;
     if (segment < lineSlots) {
       for (const { player, x, z } of motions.current.values()) {
         if (segment >= lineSlots) break;
@@ -349,6 +370,9 @@ function ArenaGeometry({ snapshot, frame, labels }: {
         </bufferGeometry>
         <pointsMaterial size={0.34} vertexColors transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </points>
+      <instancedMesh ref={beams} args={[beamGeometry, undefined, lineSlots]} count={0} frustumCulled={false}>
+        <meshBasicMaterial toneMapped={false} />
+      </instancedMesh>
       <lineSegments ref={lines} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[buffers.segments, 3]} />

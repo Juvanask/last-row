@@ -255,3 +255,36 @@
   .arena-countdown strong { animation: none; }
   .arena-callout { animation: arena-callout-fade 1.55s linear both; }
 }
+
+.arena-live-rows {
+  position: absolute;
+  top: clamp(4.35rem, 9vw, 8.5rem);
+  left: clamp(1.25rem, 5vw, 5rem);
+  width: clamp(8.5rem, 17vw, 15rem);
+  border: 1px solid #7ce8bc35;
+  border-radius: .65rem;
+  padding: .55rem;
+  background: #040a10dc;
+  font-family: var(--font-sql);
+}
+.arena-live-rows h2 {
+  padding: .25rem .35rem .5rem;
+  color: var(--color-supabase);
+  font-size: .72rem;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.arena-live-rows ol { display: grid; gap: .3rem; max-height: 32svh; overflow: auto; }
+.arena-live-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .2rem .35rem;
+  border-radius: .3rem;
+  background: #c9f9ee16;
+  padding: .25rem .35rem;
+  color: #ecfff8;
+  font-size: clamp(.62rem, .94vw, .87rem);
+}
+.arena-live-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.arena-live-hp { grid-column: 1 / -1; height: 2px; background: #fff3; }
+.arena-live-hp > span { display: block; height: 100%; transition: width .18s linear; }

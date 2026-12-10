@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Point, PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
+import type { Frame, Point, PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
 import { roundClock } from "@/game/round-clock";
 import { rowStyle } from "@/game/row-style";
 import { pickTarget } from "./aim";
@@ -11,6 +11,7 @@ import { ChargeControl, Joystick } from "./touch-controls";
 
 type ConsoleProps = {
   snapshot: Snapshot;
+  frame: Frame | null;
   error: string | null;
   refresh: () => Promise<void>;
   onLeave: () => void;
@@ -36,7 +37,7 @@ function remaining(timestamp: string | null, now: number) {
   return timestamp ? Math.max(0, Date.parse(timestamp) - now) : 0;
 }
 
-export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProps) {
+export function PlayerConsole({ snapshot, frame, error, refresh, onLeave }: ConsoleProps) {
   const { match, players, viewer, matchId } = snapshot;
   const running = match.status === "running";
   const now = useServerTime(snapshot.serverTime, running);
@@ -45,6 +46,18 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const stageWinner = players.find((entry) => entry.id === match.winnerId);
   const [feedback, setFeedback] = useState("");
   const [aim, setAim] = useState<Point | null>(null);
+  const [lockedId, setLockedId] = useState<string | null>(null);
+  const shot = frame?.effects.find((effect) => effect.kind === "shot" && effect.playerId === player?.id);
+  const [shotFeedback, setShotFeedback] = useState<{ label: string; at: string } | null>(null);
+  useEffect(() => {
+    if (shot?.kind !== "shot") return;
+    setShotFeedback({ label: shot.blocked ? "BLOCKED" : shot.damage ? `HIT · ${shot.damage} HP` : "MISS", at: shot.at });
+  }, [shot]);
+  useEffect(() => {
+    if (!shotFeedback) return;
+    const timer = window.setTimeout(() => setShotFeedback(null), 1_050);
+    return () => window.clearTimeout(timer);
+  }, [shotFeedback]);
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
   const previousHealth = useRef<number | null>(null);
@@ -148,7 +161,12 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const beyondStorm = Math.hypot(player.position.x, player.position.y) > match.stormRadius;
   const hasBounty = match.bountyTargetId === player.id;
   const signature = rowStyle(player.id, player.character);
-  const target = pickTarget(player, players, aim);
+  const isEligible = (row: PlayerState) => row.id !== player.id && row.id !== player.allyId
+    && Math.hypot(row.position.x - player.position.x, row.position.y - player.position.y) <= 15;
+  const locked = players.find((row) => row.id === lockedId);
+  const target = aim
+    ? pickTarget(player, players, aim)
+    : locked ? (isEligible(locked) ? locked : null) : pickTarget(player, players, null);
   return shell("LIVE", (
     <div className="controller-combat">
       <section className={`controller-hud rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
@@ -178,17 +196,21 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
         </div>
       </section>
 
-      <p className="controller-aim truncate text-center font-sql text-xs text-white/65">
-        {target ? <>{aim ? "Aiming at" : "Auto-aim"} <strong className="text-supabase">{target.name}</strong></>
-          : aim ? "No rival in that direction" : "Move closer, then hold and drag Fire"}
-      </p>
+      <div className="controller-aim controller-reticle" data-locked={Boolean(target)}>
+        <span aria-hidden className="controller-crosshair">⊕</span>
+        <div className="min-w-0">
+          <p>{aim ? "Direction aim" : locked ? "Target lock" : "Auto-aim"}</p>
+          <strong>{target?.name ?? (locked && !aim ? "Target out of range" : "No target in range")}</strong>
+        </div>
+        {shotFeedback && <output key={shotFeedback.at} className="controller-shot-result">{shotFeedback.label}</output>}
+      </div>
       <div className="controller-move">
         <Joystick matchId={matchId} />
       </div>
       <div className="controller-fire">
         <ChargeControl matchId={matchId} ready={!remaining(viewer.fireReadyAt, now)}
           chargingSince={player.chargingSince} now={now} refresh={refresh} onProblem={setFeedback}
-          onAim={setAim} resolveTarget={(direction) => pickTarget(player, players, direction)?.id ?? null} />
+          onAim={setAim} lockedTargetId={locked?.id ?? null} resolveTarget={(direction) => pickTarget(player, players, direction)?.id ?? null} />
       </div>
 
       <button type="button" data-shield-active={shieldActive} className={actionButton + " controller-shield flex min-h-14 items-center justify-between border-sky/50 bg-sky/10 text-sky active:scale-[.98]"}
@@ -201,17 +223,25 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
       </button>
       <p role="status" className="controller-feedback min-h-8 py-2 text-sm text-white/75">{feedback}</p>
       <div className="controller-tools">
-        <details className="controller-roster rounded-xl border border-white/20">
-          <summary className="cursor-pointer px-3 py-2 text-xs font-bold">{players.length} rows alive</summary>
-          <ul className="grid max-h-36 gap-1 overflow-y-auto px-3 pb-2 text-xs">
-            {players.map((row) => <li key={row.id} className="flex min-w-0 items-center justify-between gap-2">
-              <span className="truncate">{rowStyle(row.id, row.character).symbol} {row.name}{row.id === player.id ? " (you)" : row.id === player.allyId ? " (ally)" : ""}</span>
-              <span className="shrink-0 font-sql">{row.hp} HP</span>
-            </li>)}
-          </ul>
-        </details>
+        <section className="controller-roster rounded-xl border border-white/20">
+          <h2 className="px-3 py-2 text-xs font-bold">{players.length} rows alive</h2>
+          <ol className="controller-row-list">
+            {players.map((row) => (
+              <li key={row.id}>
+                <button type="button" className="controller-row-card"
+                  aria-pressed={locked?.id === row.id} disabled={!isEligible(row) && locked?.id !== row.id}
+                  onClick={() => setLockedId((current) => current === row.id ? null : row.id)}>
+                  <span className="truncate">{rowStyle(row.id, row.character).symbol} {row.name}{row.id === player.id ? " • You" : row.id === player.allyId ? " • Ally" : ""}</span>
+                  <span className="shrink-0 font-sql">{row.hp} HP</span>
+                  <span className="controller-row-health" aria-hidden><span style={{ width: `${row.hp}%` }} /></span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
         <AlliancePanel viewer={viewer} player={player} players={players} now={now} busy={busy} act={act} matchId={matchId} />
       </div>
+      <p className="controller-rotate-note">Rotate for gamepad mode · Move left, aim and fire right</p>
     </div>
   ));
 }
