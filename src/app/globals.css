@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+@theme {
+  --color-arena: #04060a;
+  --color-supabase: #3ecf8e;
+  --color-signal: #ff4b2b;
+  --color-alliance: #ff7ab6;
+  --color-amber: #ffb547;
+  --color-ghost: #b9a6ff;
+  --color-sky: #7cc4ff;
+  --font-display: Anton, "Arial Narrow", sans-serif;
+  --font-ui: "Space Grotesk Variable", system-ui, sans-serif;
+  --font-sql: "JetBrains Mono Variable", monospace;
+}
