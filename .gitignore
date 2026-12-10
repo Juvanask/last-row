@@ -9,3 +9,5 @@ supabase/.temp/
 supabase/.branches/
 
 next-env.d.ts
+
+/demo-replay.json

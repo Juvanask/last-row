@@ -2,3 +2,6 @@ project_id = "last-row-standing"
 
 [auth]
 enable_anonymous_sign_ins = true
+
+[auth.rate_limit]
+anonymous_users = 150

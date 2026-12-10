@@ -1,0 +1,248 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import type { Point } from "@/game/contracts";
+import { errorMessage, sendCommand } from "./commands";
+
+const neutral = { x: 0, y: 0 };
+const moveInterval = 225;
+
+function stickVector(dx: number, dy: number): Point {
+  const length = Math.hypot(dx, dy);
+  if (length < 6) return neutral;
+  const divisor = Math.max(42, length * (1 + Number.EPSILON));
+  return { x: dx / divisor, y: dy / divisor };
+}
+
+const directions: Record<string, Point> = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+};
+
+export function Joystick({ matchId }: { matchId: string }) {
+  const [thumb, setThumb] = useState<Point>(neutral);
+  const intent = useRef<Point>(neutral);
+  const pointer = useRef<number | null>(null);
+  const key = useRef<string | null>(null);
+  const active = useRef(false);
+  const inFlight = useRef(false);
+  const nextSend = useRef(0);
+  const pending = useRef(false);
+  const timer = useRef<number | null>(null);
+
+  function pump() {
+    if (inFlight.current || timer.current !== null || (!active.current && !pending.current)) return;
+    const delay = nextSend.current - performance.now();
+    if (delay > 0) {
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        pump();
+      }, delay);
+      return;
+    }
+    pending.current = false;
+    inFlight.current = true;
+    nextSend.current = performance.now() + moveInterval;
+    const { x, y } = intent.current;
+    void sendCommand("move_intent", matchId, { p_x: x, p_y: y })
+      .catch(() => {
+        // Expiry in PostgreSQL stops movement if the connection drops.
+      })
+      .finally(() => {
+        inFlight.current = false;
+        pump();
+      });
+  }
+
+  function update(vector: Point) {
+    intent.current = vector;
+    setThumb(vector);
+    pending.current = true;
+    pump();
+  }
+
+  function stop() {
+    if (!active.current) return;
+    active.current = false;
+    pointer.current = null;
+    key.current = null;
+    update(neutral);
+  }
+
+  useEffect(() => {
+    function stopWhenHidden() {
+      if (document.visibilityState === "hidden") stop();
+    }
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stopWhenHidden);
+    return () => {
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", stopWhenHidden);
+      const shouldStop = active.current;
+      active.current = false;
+      pointer.current = null;
+      key.current = null;
+      intent.current = neutral;
+      pending.current ||= shouldStop;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+      pump();
+    };
+    // This joystick mounts once for a single match.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId]);
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    if (pointer.current !== event.pointerId) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    update(stickVector(event.clientX - bounds.left - bounds.width / 2, event.clientY - bounds.top - bounds.height / 2));
+  }
+
+  function pressKey(event: KeyboardEvent<HTMLDivElement>) {
+    const direction = directions[event.key];
+    if (!direction || pointer.current !== null) return;
+    event.preventDefault();
+    if (event.repeat && key.current === event.key) return;
+    key.current = event.key;
+    active.current = true;
+    update(direction);
+  }
+
+  return (
+    <div className="grid justify-items-center gap-3">
+      <div role="group" aria-label="Move with joystick or arrow keys" tabIndex={0}
+        onPointerDown={(event) => {
+          if (active.current || event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          pointer.current = event.pointerId;
+          active.current = true;
+          move(event);
+        }}
+        onPointerMove={move}
+        onPointerUp={(event) => { if (pointer.current === event.pointerId) stop(); }}
+        onPointerCancel={(event) => { if (pointer.current === event.pointerId) stop(); }}
+        onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) stop(); }}
+        onKeyDown={pressKey} onKeyUp={(event) => { if (key.current === event.key) stop(); }} onBlur={stop}
+        className="relative grid size-[clamp(8rem,39vw,10.5rem)] touch-none select-none place-items-center rounded-full border border-sky/40 bg-sky/5 outline-none focus-visible:ring-2 focus-visible:ring-sky">
+        <span aria-hidden className="absolute inset-[17%] rounded-full border border-sky/20" />
+        <span aria-hidden className="absolute inset-x-3 h-px bg-sky/20" />
+        <span aria-hidden className="absolute inset-y-3 w-px bg-sky/20" />
+        <span aria-hidden className="size-[38%] rounded-full border border-sky/70 bg-arena shadow-[0_0_20px_#7cc4ff55]"
+          style={{ transform: `translate(${thumb.x * 38}px, ${thumb.y * 38}px)` }} />
+      </div>
+      <span className="font-sql text-xs tracking-[0.22em] text-sky">MOVE</span>
+    </div>
+  );
+}
+
+type ChargeProps = {
+  matchId: string;
+  ready: boolean;
+  chargingSince: string | null;
+  now: number;
+  refresh: () => Promise<void>;
+  onProblem: (message: string) => void;
+};
+
+export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onProblem }: ChargeProps) {
+  const pointer = useRef<number | "keyboard" | null>(null);
+  const begin = useRef<Promise<boolean> | null>(null);
+  const releasing = useRef(false);
+  const [heldSince, setHeldSince] = useState<number | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const elapsed = now - (chargingSince ? Date.parse(chargingSince) : heldSince ?? now);
+  const percentage = Math.min(100, Math.max(0, elapsed / 16));
+  const overheated = elapsed > 2_200;
+  const callbacks = useRef({ onProblem, refresh });
+  useEffect(() => { callbacks.current = { onProblem, refresh }; }, [onProblem, refresh]);
+
+  function start(id: number | "keyboard") {
+    if (pointer.current !== null || releasing.current || (!ready && !chargingSince)) return;
+    pointer.current = id;
+    setHeldSince(now);
+    onProblem("");
+    begin.current = chargingSince
+      ? Promise.resolve(true)
+      : sendCommand("begin_charge", matchId, {}).then((result) => {
+          if (!result.ok) onProblem(errorMessage[result.code]);
+          return result.ok;
+        }).catch(() => {
+          onProblem("Charge interrupted. Try again.");
+          return false;
+        });
+  }
+
+  function release() {
+    if (pointer.current === null) return;
+    pointer.current = null;
+    const started = begin.current;
+    begin.current = null;
+    setHeldSince(null);
+    releasing.current = true;
+    setSubmitting(true);
+    void (async () => {
+      try {
+        if (!await started) return;
+        const result = await sendCommand("release_charge", matchId, {});
+        if (!result.ok) callbacks.current.onProblem(errorMessage[result.code]);
+        await callbacks.current.refresh();
+      } catch {
+        callbacks.current.onProblem("Fire request interrupted.");
+      } finally {
+        releasing.current = false;
+        setSubmitting(false);
+      }
+    })();
+  }
+
+  useEffect(() => {
+    function releaseWhenHidden() {
+      if (document.visibilityState === "hidden") release();
+    }
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", releaseWhenHidden);
+    return () => {
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", releaseWhenHidden);
+    };
+    // Release reads the current press and callbacks from refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId]);
+
+  const holding = heldSince !== null;
+  return (
+    <div className="grid justify-items-center gap-3">
+      <button type="button" aria-label="Hold to charge, release to fire" aria-pressed={holding}
+        aria-disabled={submitting || (!ready && !chargingSince)}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || pointer.current !== null) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          start(event.pointerId);
+        }}
+        onPointerUp={(event) => { if (pointer.current === event.pointerId) release(); }}
+        onPointerCancel={(event) => { if (pointer.current === event.pointerId) release(); }}
+        onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) release(); }}
+        onKeyDown={(event) => {
+          if (event.key !== " " && event.key !== "Enter") return;
+          event.preventDefault();
+          if (!event.repeat) start("keyboard");
+        }}
+        onKeyUp={(event) => {
+          if (event.key !== " " && event.key !== "Enter") return;
+          event.preventDefault();
+          if (pointer.current === "keyboard") release();
+        }}
+        onBlur={release}
+        className="relative grid size-[clamp(8rem,39vw,10.5rem)] touch-none select-none place-items-center rounded-full border border-supabase/50 bg-supabase/10 focus-visible:outline-2 focus-visible:outline-supabase aria-disabled:opacity-45"
+        style={{ backgroundImage: `conic-gradient(${overheated ? "#ff4b2b" : "#3ecf8e"} ${percentage}%, transparent 0%)` }}>
+        <span className="absolute inset-2 rounded-full border border-supabase/30 bg-arena" />
+        <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase">
+          {overheated ? "Overheat" : holding || chargingSince ? "Release" : ready ? "Hold to fire" : "Cooling"}
+        </span>
+      </button>
+      <span className="font-sql text-xs tracking-[0.22em] text-supabase">ATTACK</span>
+    </div>
+  );
+}
