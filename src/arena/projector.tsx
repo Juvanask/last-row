@@ -229,7 +229,7 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
             <div className="arena-player-count"><strong>{integer.format(players.length)}</strong> players joined</div>
             {players.length > 0 && (
               <ul className="arena-roster" aria-label="Players in lobby">
-                {players.slice(-8).map((player) => <li key={player.id}><span aria-hidden style={{ color: rowStyle(player.id).color }}>{rowStyle(player.id).symbol}</span> {player.name}</li>)}
+                {players.slice(-8).map((player) => <li key={player.id}><span aria-hidden style={{ color: rowStyle(player.id, player.character).color }}>{rowStyle(player.id, player.character).symbol}</span> {player.name}</li>)}
               </ul>
             )}
           </aside>
@@ -243,7 +243,7 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
           {activity[0]?.detail === "Final three" && !finished && <div className="arena-final-three" key={activity[0].key}>FINAL THREE</div>}
           {finished && winner && (
             <section className="arena-winner" aria-live="polite">
-              <span>{rowStyle(winner.id).symbol} SELECT WINNER</span>
+              <span>{rowStyle(winner.id, winner.character).symbol} SELECT WINNER</span>
               <h1>{winner.name}</h1>
               <p>Last row standing</p>
               <a href="/">New match</a>

@@ -1,3 +1,5 @@
+import type { Character } from "./row-style";
+
 export type UUID = string;
 export type Instant = string;
 export type Sequence = `${bigint}`;
@@ -8,6 +10,7 @@ export type EliminationCause = "shot" | "storm" | "cascade" | "betrayal" | "over
 export interface PlayerState {
   id: UUID;
   name: string;
+  character?: Character | null;
   position: Point;
   hp: number;
   allyId: UUID | null;
@@ -99,6 +102,10 @@ export interface Rpc {
   join_match: {
     args: { p_room_code: string; p_name: string; p_command_id: UUID };
     result: Result<{ matchId: UUID; playerId: UUID }>;
+  };
+  join_match_character: {
+    args: Rpc["join_match"]["args"] & { p_character: Character };
+    result: Rpc["join_match"]["result"];
   };
   game_snapshot: { args: MatchArgs; result: Result<Snapshot> };
   tick_match: { args: MatchArgs; result: Result<{ caughtUp: boolean }> };

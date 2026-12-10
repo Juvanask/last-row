@@ -168,3 +168,26 @@
 @media (prefers-reduced-motion: reduce) {
   .arena-winner, .arena-final-three { animation: none; }
 }
+
+.arena-label-layer { position: absolute; inset: 0; pointer-events: none; }
+.arena-player-label, .arena-planar-name {
+  border: 1px solid #b2f9e756;
+  border-radius: .35rem;
+  background: #04110ef0;
+  color: #fff;
+  font: 700 clamp(.58rem, 1.1vw, .92rem) var(--font-sql);
+  white-space: nowrap;
+  padding: .2rem .42rem;
+}
+.arena-player-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+.arena-planar-name {
+  position: absolute;
+  bottom: 120%;
+  left: 50%;
+  transform: translateX(-50%);
+}

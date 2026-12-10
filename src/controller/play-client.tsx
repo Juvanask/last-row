@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ensureGameSession, getGameClient, runRpc } from "@/game/client";
+import { rowStyles, type Character } from "@/game/row-style";
 import { useMatch } from "@/game/use-match";
 import { commandId, errorMessage } from "./commands";
 import { ControllerTheme } from "./theme";
@@ -31,11 +32,12 @@ export function PlayClient() {
 function Room({ scannedRoom }: { scannedRoom: string }) {
   const [room, setRoom] = useState(scannedRoom.slice(0, 6));
   const [handle, setHandle] = useState("");
+  const [character, setCharacter] = useState<Character>("volt");
   const [matchId, setMatchId] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const [joining, setJoining] = useState(false);
   const [loading, setLoading] = useState(true);
-  const joinAttempt = useRef<{ room: string; handle: string; id: string } | null>(null);
+  const joinAttempt = useRef<{ room: string; handle: string; character: Character; id: string } | null>(null);
   const joinInProgress = useRef(false);
   const { snapshot, error, refresh } = useMatch(matchId);
 
@@ -73,11 +75,11 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
     setProblem("");
     try {
       await ensureGameSession();
-      if (joinAttempt.current?.room !== code || joinAttempt.current.handle !== name) {
-        joinAttempt.current = { room: code, handle: name, id: commandId() };
+      if (joinAttempt.current?.room !== code || joinAttempt.current.handle !== name || joinAttempt.current.character !== character) {
+        joinAttempt.current = { room: code, handle: name, character, id: commandId() };
       }
-      const result = await runRpc("join_match", {
-        p_room_code: code, p_name: name, p_command_id: joinAttempt.current.id,
+      const result = await runRpc("join_match_character", {
+        p_room_code: code, p_name: name, p_command_id: joinAttempt.current.id, p_character: character,
       });
       if (result.ok) {
         roomStorage(code, result.data.matchId);
@@ -136,6 +138,17 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
               <input className={textInput} value={handle} autoComplete="nickname" placeholder="Pick a name"
                 maxLength={20} required onChange={(event) => setHandle(event.target.value)} />
             </label>
+            <fieldset className="grid grid-cols-3 gap-2">
+              <legend className="mb-2 text-sm font-medium">Choose a character</legend>
+              {rowStyles.map((style) => (
+                <button key={style.key} type="button" aria-pressed={style.key === character}
+                  className="grid min-h-12 place-items-center rounded-lg border border-white/15 bg-white/5 p-2 text-xs aria-pressed:border-supabase aria-pressed:bg-supabase/10"
+                  onClick={() => setCharacter(style.key)}>
+                  <span aria-hidden className="text-xl leading-none">{style.symbol}</span>
+                  {style.name}
+                </button>
+              ))}
+            </fieldset>
             {problem && <p className="text-sm text-signal" role="status">{problem}</p>}
             <button className={primaryButton} disabled={joining}>{joining ? "Joining…" : "Join match"}</button>
           </form>

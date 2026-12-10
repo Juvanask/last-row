@@ -47,6 +47,13 @@ export function Joystick({ matchId }: { matchId: string }) {
     nextSend.current = performance.now() + moveInterval;
     const { x, y } = intent.current;
     void sendCommand("move_intent", matchId, { p_x: x, p_y: y })
+      .then((result) => {
+        if (!result.ok && result.code === "rate_limited") {
+          // Packet timing can put a command inside the database's 200ms interval.
+          pending.current = true;
+          nextSend.current = Math.max(nextSend.current, performance.now() + 45);
+        }
+      })
       .catch(() => {
         // Expiry in PostgreSQL stops movement if the connection drops.
       })

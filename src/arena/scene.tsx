@@ -3,7 +3,7 @@
 import { Grid } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { rowStyle } from "@/game/row-style";
 import type { Frame, PlayerState, Point, Snapshot } from "@/game/contracts";
@@ -30,6 +30,9 @@ type Motion = {
   height: number;
   flash: number;
   paint: THREE.Color;
+  fromX: number;
+  fromZ: number;
+  moveAt: number;
 };
 
 type Burst = { x: number; z: number; y: number; vx: number; vy: number; vz: number; born: number; color: THREE.Color };
@@ -44,7 +47,11 @@ function bolt(a: Point, b: Point, now: number, color: THREE.Color, y = 4): Ray {
   return { from: new THREE.Vector3(a.x, y, a.y), to: new THREE.Vector3(b.x, y, b.y), born: now, color };
 }
 
-function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame | null }) {
+function ArenaGeometry({ snapshot, frame, labels }: {
+  snapshot: Snapshot;
+  frame: Frame | null;
+  labels: RefObject<Map<string, HTMLDivElement>>;
+}) {
   const body = useRef<THREE.InstancedMesh>(null!);
   const cap = useRef<THREE.InstancedMesh>(null!);
   const shields = useRef<THREE.InstancedMesh>(null!);
@@ -62,6 +69,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
   const authoritativeClock = useRef({ timestamp: 0, receivedAt: 0 });
   const scratch = useMemo(() => new THREE.Object3D(), []);
   const shade = useMemo(() => new THREE.Color(), []);
+  const labelPoint = useMemo(() => new THREE.Vector3(), []);
   const cameraFocus = useMemo(() => new THREE.Vector3(), []);
   const buffers = useMemo(() => ({
     sparks: new Float32Array(particleSlots * 3),
@@ -77,9 +85,20 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
     for (const player of snapshot.players) {
       positions.set(player.id, player.position);
       const previous = motions.current.get(player.id);
-      if (previous) previous.player = player;
+      if (previous) {
+        if (player.position.x !== previous.player.position.x || player.position.y !== previous.player.position.y) {
+          previous.fromX = previous.x;
+          previous.fromZ = previous.z;
+          previous.moveAt = now;
+        }
+        if (player.character !== previous.player.character) {
+          previous.paint.set(rowStyle(player.id, player.character).color);
+        }
+        previous.player = player;
+      }
       else motions.current.set(player.id, {
-        player, x: player.position.x, z: player.position.y, height: height(player.hp), flash: -10, paint: new THREE.Color(rowStyle(player.id).color),
+        player, x: player.position.x, z: player.position.y,
+        fromX: player.position.x, fromZ: player.position.y, moveAt: now, height: height(player.hp), flash: -10, paint: new THREE.Color(rowStyle(player.id, player.character).color),
       });
     }
 
@@ -139,7 +158,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
     }
   }, [frame, snapshot]);
 
-  useFrame(({ clock, camera }, delta) => {
+  useFrame(({ clock, camera, size }, delta) => {
     const now = clock.elapsedTime;
     sceneClock.current = now;
     const epoch = authoritativeClock.current.timestamp + performance.now() - authoritativeClock.current.receivedAt;
@@ -151,8 +170,9 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
     let shieldRow = 0;
     for (const motion of motions.current.values()) {
       const { player } = motion;
-      motion.x = THREE.MathUtils.lerp(motion.x, player.position.x, factor);
-      motion.z = THREE.MathUtils.lerp(motion.z, player.position.y, factor);
+      const movement = Math.min(1, (now - motion.moveAt) / 0.19);
+      motion.x = THREE.MathUtils.lerp(motion.fromX, player.position.x, movement);
+      motion.z = THREE.MathUtils.lerp(motion.fromZ, player.position.y, movement);
       motion.height = THREE.MathUtils.lerp(motion.height, height(player.hp), factor);
       const pulse = Math.sin(now * 24 + row) * 0.5 + 0.5;
       const isCharging = Boolean(player.chargingSince);
@@ -268,6 +288,16 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
     cameraFocus.x = THREE.MathUtils.damp(cameraFocus.x, targetX, 2, delta);
     cameraFocus.z = THREE.MathUtils.damp(cameraFocus.z, targetZ, 2, delta);
     camera.lookAt(cameraFocus.x + Math.sin(now * 48) * motionShake, winner ? 5 : 0, cameraFocus.z);
+    camera.updateMatrixWorld();
+
+    for (const [id, element] of labels.current) {
+      const motion = motions.current.get(id);
+      if (!motion) continue;
+      labelPoint.set(motion.x, motion.height + 1, motion.z).project(camera);
+      element.style.visibility = labelPoint.z < 1 && Math.abs(labelPoint.x) < 1 && Math.abs(labelPoint.y) < 1
+        ? "visible" : "hidden";
+      element.style.transform = `translate3d(${(labelPoint.x + 1) * size.width / 2}px, ${(1 - labelPoint.y) * size.height / 2}px, 0) translate(-50%, -100%)`;
+    }
   });
 
   return (
@@ -331,6 +361,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
 }
 
 export function ArenaScene({ snapshot, frame }: { snapshot: Snapshot; frame: Frame | null }) {
+  const labels = useRef(new Map<string, HTMLDivElement>());
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => {
     const probe = document.createElement("canvas").getContext("webgl2");
@@ -341,13 +372,24 @@ export function ArenaScene({ snapshot, frame }: { snapshot: Snapshot; frame: Fra
   if (webgl === null) return null;
   if (!webgl) return <PlanarArena snapshot={snapshot} />;
   return (
+    <>
     <Canvas dpr={[1, 1.5]} camera={{ position: [39, 45, 48], fov: 48, near: 0.1, far: 170 }} gl={{ antialias: false, alpha: true }}>
-      <ArenaGeometry snapshot={snapshot} frame={frame} />
+      <ArenaGeometry snapshot={snapshot} frame={frame} labels={labels} />
       <EffectComposer multisampling={0}>
         <Bloom luminanceThreshold={0.66} luminanceSmoothing={0.3} intensity={0.92} mipmapBlur />
         <Vignette eskil={false} offset={0.3} darkness={0.7} />
       </EffectComposer>
     </Canvas>
+    <div className="arena-label-layer" aria-hidden="true">
+      {snapshot.players.map((player) => {
+        const style = rowStyle(player.id, player.character);
+        return <div key={player.id} className="arena-player-label" ref={(element) => {
+          if (element) labels.current.set(player.id, element);
+          else labels.current.delete(player.id);
+        }}><span style={{ color: style.color }}>{style.symbol}</span> {player.name}</div>;
+      })}
+    </div>
+    </>
   );
 }
 
@@ -364,9 +406,9 @@ function PlanarArena({ snapshot }: { snapshot: Snapshot }) {
             left: `${(player.position.x + 32) / 64 * 100}%`,
             top: `${(player.position.y + 32) / 64 * 100}%`,
             width: `${6 + player.hp * 0.11}px`,
-            background: player.hp < 30 ? "var(--color-signal)" : player.allyId ? "var(--color-alliance)" : rowStyle(player.id).color,
+            background: player.hp < 30 ? "var(--color-signal)" : player.allyId ? "var(--color-alliance)" : rowStyle(player.id, player.character).color,
           }}
-        />
+        ><span className="arena-planar-name">{player.name}</span></div>
       ))}
     </div>
   );

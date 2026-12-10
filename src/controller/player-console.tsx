@@ -115,7 +115,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   if (match.status === "lobby") {
     return shell("LOBBY", (
       <section className="my-auto py-10 text-center">
-        {player && <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-white/20 bg-white/10 text-4xl" aria-hidden>{rowStyle(player.id).symbol}</div>}
+        {player && <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-white/20 bg-white/10 text-4xl" aria-hidden>{rowStyle(player.id, player.character).symbol}</div>}
         <h1 className="break-words font-display text-6xl uppercase">{player?.name ?? "In the lobby"}</h1>
         <p className="mt-5 text-white/65">Waiting for the host.</p>
         <p className="mt-3 font-sql text-xs tracking-wide text-supabase">{players.length} {players.length === 1 ? "row" : "rows"} ready</p>
@@ -139,7 +139,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const shieldActive = remaining(player.shieldUntil, now) > 0;
   const beyondStorm = Math.hypot(player.position.x, player.position.y) > match.stormRadius;
   const hasBounty = match.bountyTargetId === player.id;
-  const signature = rowStyle(player.id);
+  const signature = rowStyle(player.id, player.character);
   const target = players.reduce<{ name: string; id: string; distance: number } | null>((closest, other) => {
     if (other.id === player.id || other.id === player.allyId) return closest;
     const distance = Math.hypot(other.position.x - player.position.x, other.position.y - player.position.y);
@@ -160,7 +160,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`font-sql text-sm font-bold ${player.hp <= 30 ? "text-signal" : "text-supabase"}`}>{player.hp} HP</span>
-            <StormMap player={player} radius={match.stormRadius} danger={beyondStorm} />
+            <StormMap player={player} target={players.find((entry) => entry.id === target?.id)} radius={match.stormRadius} danger={beyondStorm} />
           </div>
         </div>
         <meter min={0} max={100} value={player.hp} aria-label="Health" className="sr-only" />
@@ -175,7 +175,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
       </section>
 
       <p className="mt-auto truncate pt-4 text-center font-sql text-xs text-white/65">
-        {target ? <>Auto-aim <strong className="text-supabase">{target.name}</strong></> : "Move closer to a rival to fire"}
+        {target ? <>Auto-aim <strong className="text-supabase">{target.name}</strong> · Release to fire</> : "Auto-aim · Move closer to a rival"}
       </p>
       <div className="grid grid-cols-2 gap-2 py-3">
         <Joystick matchId={matchId} />
@@ -197,14 +197,21 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   ));
 }
 
-function StormMap({ player, radius, danger }: { player: PlayerState; radius: number; danger: boolean }) {
+function StormMap({ player, target, radius, danger }: {
+  player: PlayerState;
+  target?: PlayerState;
+  radius: number;
+  danger: boolean;
+}) {
   return (
     <div role="img" aria-label={danger ? "You are outside the safe zone" : "You are inside the safe zone"}
       className="relative grid size-10 shrink-0 place-items-center rounded-full border border-white/20 bg-arena">
       <span aria-hidden className="absolute rounded-full border border-signal/80 bg-signal/15"
         style={{ width: `${Math.min(100, radius / 32 * 100)}%`, aspectRatio: 1 }} />
-      <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full bg-white shadow-[0_0_5px_white]"
+      <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full bg-white transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"
         style={{ left: `${50 + player.position.x / 64 * 100}%`, top: `${50 + player.position.y / 64 * 100}%` }} />
+      {target && <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full border border-signal transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"
+        style={{ left: `${50 + target.position.x / 64 * 100}%`, top: `${50 + target.position.y / 64 * 100}%` }} />}
     </div>
   );
 }
