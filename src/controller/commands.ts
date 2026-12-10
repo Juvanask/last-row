@@ -21,7 +21,7 @@ export function sendCommand<Name extends PlayerCommand>(
 }
 
 export const errorMessage: Record<ErrorCode, string> = {
-  unauthorized: "This session could not enter the match.",
+  unauthorized: "Could not join. If you are hosting, open the join link in a private tab or on another device.",
   not_found: "That room or player is no longer available.",
   invalid_input: "Check the room code and handle.",
   wrong_phase: "That action is unavailable at this stage.",

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
+import { rowStyle } from "@/game/row-style";
 import { errorMessage, sendCommand } from "./commands";
 import { ChargeControl, Joystick } from "./touch-controls";
 
@@ -41,6 +42,22 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
+  const previousHealth = useRef<number | null>(null);
+  const [damage, setDamage] = useState<{ amount: number; hit: number } | null>(null);
+  const hp = player?.hp ?? null;
+
+  useEffect(() => {
+    const previous = previousHealth.current;
+    previousHealth.current = hp;
+    if (!running || hp === null || previous === null || hp >= previous) return;
+    setDamage((last) => ({ amount: previous - hp, hit: (last?.hit ?? 0) + 1 }));
+    navigator.vibrate?.(40);
+  }, [hp, running]);
+  useEffect(() => {
+    if (!damage) return;
+    const timer = window.setTimeout(() => setDamage(null), 800);
+    return () => window.clearTimeout(timer);
+  }, [damage]);
 
   useEffect(() => {
     if (match.status === "finished") return;
@@ -63,7 +80,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
     try {
       const result = await operation();
       setFeedback(result.ok ? success : errorMessage[result.code]);
-      await refresh();
+      void refresh();
     } catch {
       setFeedback("Connection interrupted. Try again.");
     } finally {
@@ -73,7 +90,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   }
 
   const shell = (label: string, body: ReactNode) => (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-[radial-gradient(ellipse_at_top,#10251d,transparent_45%)] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
       <header className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
         <span className="font-sql text-[10px] font-bold tracking-[0.18em] text-white/65 uppercase">Last Row Standing</span>
         <span className="font-sql text-[10px] tracking-widest text-supabase uppercase">{label}</span>
@@ -98,7 +115,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   if (match.status === "lobby") {
     return shell("LOBBY", (
       <section className="my-auto py-10 text-center">
-        <p className="mb-4 font-sql text-xs tracking-[0.24em] text-supabase">PLAYER CONNECTED</p>
+        {player && <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-white/20 bg-white/10 text-4xl" aria-hidden>{rowStyle(player.id).symbol}</div>}
         <h1 className="break-words font-display text-6xl uppercase">{player?.name ?? "In the lobby"}</h1>
         <p className="mt-5 text-white/65">Waiting for the host.</p>
         <p className="mt-3 font-sql text-xs tracking-wide text-supabase">{players.length} {players.length === 1 ? "row" : "rows"} ready</p>
@@ -122,38 +139,56 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const shieldActive = remaining(player.shieldUntil, now) > 0;
   const beyondStorm = Math.hypot(player.position.x, player.position.y) > match.stormRadius;
   const hasBounty = match.bountyTargetId === player.id;
+  const signature = rowStyle(player.id);
+  const target = players.reduce<{ name: string; id: string; distance: number } | null>((closest, other) => {
+    if (other.id === player.id || other.id === player.allyId) return closest;
+    const distance = Math.hypot(other.position.x - player.position.x, other.position.y - player.position.y);
+    if (distance > 15) return closest;
+    if (closest && (distance > closest.distance || (distance === closest.distance && other.id > closest.id))) return closest;
+    return { name: other.name, id: other.id, distance };
+  }, null);
   return shell("LIVE", (
     <>
-      <section className={`rounded-xl border p-4 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
+      <section className={`rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
         <div className="flex items-center justify-between gap-3">
-          <h1 className="min-w-0 truncate font-display text-3xl uppercase">{player.name}</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 text-xl">{signature.symbol}</span>
+            <div className="min-w-0">
+              <h1 className="truncate font-display text-2xl uppercase">{player.name}</h1>
+              <p className="font-sql text-[10px] tracking-wider text-white/65 uppercase">{signature.name} row</p>
+            </div>
+          </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`font-sql text-sm font-bold ${player.hp <= 30 ? "text-signal" : "text-supabase"}`}>{player.hp} HP</span>
             <StormMap player={player} radius={match.stormRadius} danger={beyondStorm} />
           </div>
         </div>
         <meter min={0} max={100} value={player.hp} aria-label="Health" className="sr-only" />
-        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+        <div aria-hidden key={damage?.hit ?? "health"} className={`mt-3 h-2 overflow-hidden rounded-full bg-white/10 ${damage ? "controller-damage" : ""}`}>
           <div className={`h-full rounded-full transition-[width] ${player.hp <= 30 ? "bg-signal" : "bg-supabase"}`} style={{ width: `${player.hp}%` }} />
         </div>
         <div className="mt-3 flex items-center justify-between gap-2 font-sql text-[10px] tracking-wide uppercase">
           <span className={beyondStorm ? "text-signal" : "text-white/55"}>{beyondStorm ? "Outside safe zone" : `${players.length} rows standing`}</span>
+          {damage && <span className="font-bold text-signal">−{damage.amount} HP</span>}
           {hasBounty && <span className="font-bold text-amber">Bounty on you</span>}
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-2 py-5">
+      <p className="mt-auto truncate pt-4 text-center font-sql text-xs text-white/65">
+        {target ? <>Auto-aim <strong className="text-supabase">{target.name}</strong></> : "Move closer to a rival to fire"}
+      </p>
+      <div className="grid grid-cols-2 gap-2 py-3">
         <Joystick matchId={matchId} />
         <ChargeControl matchId={matchId} ready={!remaining(viewer.fireReadyAt, now)}
           chargingSince={player.chargingSince} now={now} refresh={refresh} onProblem={setFeedback} />
       </div>
 
-      <button type="button" className={actionButton + " flex justify-between border-sky/50 bg-sky/10 text-sky"}
+      <button type="button" className={actionButton + " flex min-h-14 items-center justify-between border-sky/50 bg-sky/10 text-sky active:scale-[.98]"}
         disabled={busy || shieldWait > 0 || shieldActive}
         onClick={() => void act(() => sendCommand("activate_shield", matchId, {}), "Shield raised.")}>
         <span>Shield</span>
         <span className="font-sql text-xs uppercase">
-          {shieldActive ? "Active" : shieldWait ? `${(shieldWait / 1_000).toFixed(1)}s` : "Tap"}
+          {shieldActive ? "Active" : shieldWait ? `${(shieldWait / 1_000).toFixed(1)}s` : busy ? "Sending…" : "Tap"}
         </span>
       </button>
       <p role="status" className="min-h-8 py-2 text-sm text-white/75">{feedback}</p>

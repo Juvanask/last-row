@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import type { Point } from "@/game/contracts";
 import { errorMessage, sendCommand } from "./commands";
 
 const neutral = { x: 0, y: 0 };
-const moveInterval = 225;
+const moveInterval = 215;
 
 function stickVector(dx: number, dy: number): Point {
   const length = Math.hypot(dx, dy);
@@ -115,6 +115,7 @@ export function Joystick({ matchId }: { matchId: string }) {
       <div role="group" aria-label="Move with joystick or arrow keys" tabIndex={0}
         onPointerDown={(event) => {
           if (active.current || event.button !== 0) return;
+          event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
           pointer.current = event.pointerId;
           active.current = true;
@@ -124,8 +125,9 @@ export function Joystick({ matchId }: { matchId: string }) {
         onPointerUp={(event) => { if (pointer.current === event.pointerId) stop(); }}
         onPointerCancel={(event) => { if (pointer.current === event.pointerId) stop(); }}
         onLostPointerCapture={(event) => { if (pointer.current === event.pointerId) stop(); }}
-        onKeyDown={pressKey} onKeyUp={(event) => { if (key.current === event.key) stop(); }} onBlur={stop}
-        className="relative grid size-[clamp(8rem,39vw,10.5rem)] touch-none select-none place-items-center rounded-full border border-sky/40 bg-sky/5 outline-none focus-visible:ring-2 focus-visible:ring-sky">
+        onKeyDown={pressKey} onKeyUp={(event) => { if (key.current === event.key) stop(); }} onBlur={() => { if (key.current) stop(); }}
+        data-active={thumb.x !== 0 || thumb.y !== 0}
+        className="controller-pad relative grid touch-none select-none place-items-center rounded-full border border-sky/40 bg-sky/5 outline-none focus-visible:ring-2 focus-visible:ring-sky">
         <span aria-hidden className="absolute inset-[17%] rounded-full border border-sky/20" />
         <span aria-hidden className="absolute inset-x-3 h-px bg-sky/20" />
         <span aria-hidden className="absolute inset-y-3 w-px bg-sky/20" />
@@ -152,15 +154,21 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
   const releasing = useRef(false);
   const [heldSince, setHeldSince] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [firedAt, setFiredAt] = useState<number | null>(null);
+  const canStart = ready && (firedAt === null || now - firedAt >= 1_250);
   const elapsed = now - (chargingSince ? Date.parse(chargingSince) : heldSince ?? now);
   const percentage = Math.min(100, Math.max(0, elapsed / 16));
   const overheated = elapsed > 2_200;
-  const callbacks = useRef({ onProblem, refresh });
-  useEffect(() => { callbacks.current = { onProblem, refresh }; }, [onProblem, refresh]);
+  const callbacks = useRef({ onProblem, refresh, now, chargingSince });
+  const localHold = useRef<number | null>(null);
+  useEffect(() => {
+    callbacks.current = { onProblem, refresh, now, chargingSince };
+  }, [onProblem, refresh, now, chargingSince]);
 
   function start(id: number | "keyboard") {
-    if (pointer.current !== null || releasing.current || (!ready && !chargingSince)) return;
+    if (pointer.current !== null || releasing.current || (!canStart && !chargingSince)) return;
     pointer.current = id;
+    localHold.current = performance.now();
     setHeldSince(now);
     onProblem("");
     begin.current = chargingSince
@@ -182,12 +190,15 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     setHeldSince(null);
     releasing.current = true;
     setSubmitting(true);
+    const heldMs = localHold.current === null ? 0 : performance.now() - localHold.current;
+    localHold.current = null;
     void (async () => {
       try {
         if (!await started) return;
         const result = await sendCommand("release_charge", matchId, {});
         if (!result.ok) callbacks.current.onProblem(errorMessage[result.code]);
-        await callbacks.current.refresh();
+        else if (heldMs >= 200 || callbacks.current.chargingSince) setFiredAt(callbacks.current.now);
+        void callbacks.current.refresh();
       } catch {
         callbacks.current.onProblem("Fire request interrupted.");
       } finally {
@@ -215,9 +226,10 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
   return (
     <div className="grid justify-items-center gap-3">
       <button type="button" aria-label="Hold to charge, release to fire" aria-pressed={holding}
-        aria-disabled={submitting || (!ready && !chargingSince)}
+        aria-disabled={submitting || (!canStart && !chargingSince)}
         onPointerDown={(event) => {
           if (event.button !== 0 || pointer.current !== null) return;
+          event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
           start(event.pointerId);
         }}
@@ -234,12 +246,16 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
           event.preventDefault();
           if (pointer.current === "keyboard") release();
         }}
-        onBlur={release}
-        className="relative grid size-[clamp(8rem,39vw,10.5rem)] touch-none select-none place-items-center rounded-full border border-supabase/50 bg-supabase/10 focus-visible:outline-2 focus-visible:outline-supabase aria-disabled:opacity-45"
-        style={{ backgroundImage: `conic-gradient(${overheated ? "#ff4b2b" : "#3ecf8e"} ${percentage}%, transparent 0%)` }}>
+        onBlur={() => { if (pointer.current === "keyboard") release(); }}
+        className="controller-pad relative grid touch-none select-none place-items-center rounded-full border border-supabase/50 bg-supabase/10 focus-visible:outline-2 focus-visible:outline-supabase aria-disabled:opacity-45"
+        data-active={holding}
+        style={{
+          "--charge-progress": `${percentage}%`,
+          backgroundImage: `conic-gradient(var(--color-${overheated ? "signal" : "supabase"}) var(--charge-progress), transparent 0%)`,
+        } as CSSProperties}>
         <span className="absolute inset-2 rounded-full border border-supabase/30 bg-arena" />
         <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase">
-          {overheated ? "Overheat" : holding || chargingSince ? "Release" : ready ? "Hold to fire" : "Cooling"}
+          {submitting ? "Firing" : overheated ? "Overheat" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}
         </span>
       </button>
       <span className="font-sql text-xs tracking-[0.22em] text-supabase">ATTACK</span>

@@ -5,6 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { rowStyle } from "@/game/row-style";
 import type { Frame, PlayerState, Point, Snapshot } from "@/game/contracts";
 
 const amber = new THREE.Color("#ffb547");
@@ -28,6 +29,7 @@ type Motion = {
   z: number;
   height: number;
   flash: number;
+  paint: THREE.Color;
 };
 
 type Burst = { x: number; z: number; y: number; vx: number; vy: number; vz: number; born: number; color: THREE.Color };
@@ -77,7 +79,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
       const previous = motions.current.get(player.id);
       if (previous) previous.player = player;
       else motions.current.set(player.id, {
-        player, x: player.position.x, z: player.position.y, height: height(player.hp), flash: -10,
+        player, x: player.position.x, z: player.position.y, height: height(player.hp), flash: -10, paint: new THREE.Color(rowStyle(player.id).color),
       });
     }
 
@@ -155,7 +157,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
       const pulse = Math.sin(now * 24 + row) * 0.5 + 0.5;
       const isCharging = Boolean(player.chargingSince);
       const flash = Math.max(0, 1 - (now - motion.flash) * 3.5);
-      const color = player.hp <= 25 ? red : player.hp <= 55 ? amber : green;
+      const color = player.hp <= 25 ? red : player.hp <= 55 ? amber : motion.paint;
       shade.copy(player.allyId ? pink : color).lerp(white, Math.max(flash, isCharging ? pulse * 0.55 : 0));
       if (snapshot.match.bountyTargetId === player.id) shade.lerp(amber, 0.5 + pulse * 0.4);
 
@@ -170,7 +172,7 @@ function ArenaGeometry({ snapshot, frame }: { snapshot: Snapshot; frame: Frame |
       scratch.scale.set(1.08, 1, 1.08);
       scratch.updateMatrix();
       cap.current.setMatrixAt(row, scratch.matrix);
-      cap.current.setColorAt(row, shade.lerp(white, 0.55).multiplyScalar(2.1));
+      cap.current.setColorAt(row, shade.copy(motion.paint).lerp(white, 0.32).multiplyScalar(2.1));
 
       if (player.shieldUntil && Date.parse(player.shieldUntil) > epoch) {
         scratch.position.y = motion.height * 0.5;
@@ -362,7 +364,7 @@ function PlanarArena({ snapshot }: { snapshot: Snapshot }) {
             left: `${(player.position.x + 32) / 64 * 100}%`,
             top: `${(player.position.y + 32) / 64 * 100}%`,
             width: `${6 + player.hp * 0.11}px`,
-            background: player.hp < 30 ? "var(--color-signal)" : player.allyId ? "var(--color-alliance)" : "var(--color-supabase)",
+            background: player.hp < 30 ? "var(--color-signal)" : player.allyId ? "var(--color-alliance)" : rowStyle(player.id).color,
           }}
         />
       ))}

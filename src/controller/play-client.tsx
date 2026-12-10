@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ensureGameSession, getGameClient, runRpc } from "@/game/client";
 import { useMatch } from "@/game/use-match";
 import { commandId, errorMessage } from "./commands";
+import { ControllerTheme } from "./theme";
 import { PlayerConsole } from "./player-console";
 
 const roomPattern = /^[A-Z2-9]{6}$/;
@@ -24,7 +25,7 @@ function roomStorage(room: string, value?: string | null) {
 
 export function PlayClient() {
   const scannedRoom = useSearchParams().get("room")?.trim().toUpperCase() ?? "";
-  return <Room scannedRoom={scannedRoom} />;
+  return <ControllerTheme><Room scannedRoom={scannedRoom} /></ControllerTheme>;
 }
 
 function Room({ scannedRoom }: { scannedRoom: string }) {
@@ -110,8 +111,7 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
   }
 
   return (
-    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden px-5 py-8">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_14%,#143025_0%,transparent_62%)]" />
+    <main className="relative flex min-h-[calc(100dvh-3rem)] items-center justify-center overflow-hidden px-5 py-8">
       <div className="relative w-full max-w-sm">
         <p className="mb-4 font-sql text-xs tracking-[0.3em] text-supabase">PLAYER CONNECTION</p>
         <h1 className="font-display text-[clamp(3rem,14vw,5rem)] leading-[0.97] uppercase">
@@ -146,5 +146,5 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
 }
 
 const textInput = "min-h-12 rounded-lg border border-white/15 bg-white/5 px-4 text-base text-white focus:border-supabase focus:outline-none";
-const primaryButton = "min-h-12 rounded-lg bg-supabase px-4 font-bold text-arena disabled:opacity-60";
+const primaryButton = "controller-primary min-h-12 rounded-lg bg-supabase px-4 font-bold text-arena disabled:opacity-60";
 const secondaryButton = "min-h-12 rounded-lg border border-white/20 px-4 text-white";
