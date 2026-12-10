@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
+import { roundClock } from "@/game/round-clock";
 import { rowStyle } from "@/game/row-style";
 import { errorMessage, sendCommand } from "./commands";
 import { ChargeControl, Joystick } from "./touch-controls";
@@ -37,6 +38,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   const { match, players, viewer, matchId } = snapshot;
   const running = match.status === "running";
   const now = useServerTime(snapshot.serverTime, running);
+  const time = roundClock(match.startedAt, now);
   const player = viewer.role === "player" ? players.find((entry) => entry.id === viewer.playerId) : undefined;
   const stageWinner = players.find((entry) => entry.id === match.winnerId);
   const [feedback, setFeedback] = useState("");
@@ -90,10 +92,12 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   }
 
   const shell = (label: string, body: ReactNode) => (
-    <main className="mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
-      <header className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+    <main data-controller-mode={label === "LIVE" ? "live" : undefined} className="controller-console mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+      <header className="controller-header mb-4 flex items-center justify-between border-b border-white/10 pb-3">
         <span className="font-sql text-[10px] font-bold tracking-[0.18em] text-white/65 uppercase">Last Row Standing</span>
-        <span className="font-sql text-[10px] tracking-widest text-supabase uppercase">{label}</span>
+        {running && <span role="timer" aria-label="Round time remaining"
+          className={`font-sql text-lg font-bold tabular-nums ${time.secondsLeft <= 15 ? "text-signal" : "text-supabase"}`}>{time.display}</span>}
+        <span className="controller-mode font-sql text-[10px] tracking-widest text-supabase uppercase">{label}</span>
       </header>
       {error && <p className="mb-3 rounded-md border border-amber/30 px-3 py-2 text-sm text-amber" role="status">Connection interrupted. Reconnecting…</p>}
       {body}
@@ -118,6 +122,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
         {player && <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-white/20 bg-white/10 text-4xl" aria-hidden>{rowStyle(player.id, player.character).symbol}</div>}
         <h1 className="break-words font-display text-6xl uppercase">{player?.name ?? "In the lobby"}</h1>
         <p className="mt-5 text-white/65">Waiting for the host.</p>
+        <p className="mt-2 text-sm text-white/65 landscape:hidden">Turn your phone sideways for controller mode.</p>
         <p className="mt-3 font-sql text-xs tracking-wide text-supabase">{players.length} {players.length === 1 ? "row" : "rows"} ready</p>
       </section>
     ));
@@ -148,8 +153,8 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
     return { name: other.name, id: other.id, distance };
   }, null);
   return shell("LIVE", (
-    <>
-      <section className={`rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
+    <div className="controller-combat">
+      <section className={`controller-hud rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 text-xl">{signature.symbol}</span>
@@ -169,21 +174,24 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
         </div>
         <div className="mt-3 flex items-center justify-between gap-2 font-sql text-[10px] tracking-wide uppercase">
           <span className={beyondStorm ? "text-signal" : "text-white/55"}>{beyondStorm ? "Outside safe zone" : `${players.length} rows standing`}</span>
+          {time.stormIn > 0 && <span className="text-white/65">Storm in {time.stormIn}s</span>}
           {damage && <span className="font-bold text-signal">−{damage.amount} HP</span>}
           {hasBounty && <span className="font-bold text-amber">Bounty on you</span>}
         </div>
       </section>
 
-      <p className="mt-auto truncate pt-4 text-center font-sql text-xs text-white/65">
+      <p className="controller-aim truncate text-center font-sql text-xs text-white/65">
         {target ? <>Auto-aim <strong className="text-supabase">{target.name}</strong> · Release to fire</> : "Auto-aim · Move closer to a rival"}
       </p>
-      <div className="grid grid-cols-2 gap-2 py-3">
+      <div className="controller-move">
         <Joystick matchId={matchId} />
+      </div>
+      <div className="controller-fire">
         <ChargeControl matchId={matchId} ready={!remaining(viewer.fireReadyAt, now)}
           chargingSince={player.chargingSince} now={now} refresh={refresh} onProblem={setFeedback} />
       </div>
 
-      <button type="button" className={actionButton + " flex min-h-14 items-center justify-between border-sky/50 bg-sky/10 text-sky active:scale-[.98]"}
+      <button type="button" data-shield-active={shieldActive} className={actionButton + " controller-shield flex min-h-14 items-center justify-between border-sky/50 bg-sky/10 text-sky active:scale-[.98]"}
         disabled={busy || shieldWait > 0 || shieldActive}
         onClick={() => void act(() => sendCommand("activate_shield", matchId, {}), "Shield raised.")}>
         <span>Shield</span>
@@ -191,9 +199,11 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
           {shieldActive ? "Active" : shieldWait ? `${(shieldWait / 1_000).toFixed(1)}s` : busy ? "Sending…" : "Tap"}
         </span>
       </button>
-      <p role="status" className="min-h-8 py-2 text-sm text-white/75">{feedback}</p>
-      <AlliancePanel viewer={viewer} player={player} players={players} now={now} busy={busy} act={act} matchId={matchId} />
-    </>
+      <p role="status" className="controller-feedback min-h-8 py-2 text-sm text-white/75">{feedback}</p>
+      <div className="controller-tools">
+        <AlliancePanel viewer={viewer} player={player} players={players} now={now} busy={busy} act={act} matchId={matchId} />
+      </div>
+    </div>
   ));
 }
 

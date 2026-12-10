@@ -16,7 +16,7 @@ export function ControllerTheme({ children }: { children: ReactNode }) {
 
   return (
     <div className="controller-theme" data-theme={light ? "light" : "dark"}>
-      <div className="mx-auto flex max-w-lg justify-end px-4 pt-[max(.5rem,env(safe-area-inset-top))] sm:px-6">
+      <div className="controller-theme-toolbar mx-auto flex max-w-lg justify-end px-4 pt-[max(.5rem,env(safe-area-inset-top))] sm:px-6">
         <button className="controller-switch" type="button" aria-pressed={light} aria-label="Light theme"
           onClick={() => {
             setLight(!light);

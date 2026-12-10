@@ -60,3 +60,91 @@
 .controller-pad[data-active="true"] {
   transition: --charge-progress 100ms linear;
 }
+
+.controller-shield[data-shield-active="true"] {
+  background: color-mix(in srgb, var(--color-sky) 24%, var(--color-arena));
+  box-shadow: 0 0 0 1px var(--color-sky);
+  animation: controller-shield-on .4s ease-out both;
+}
+@keyframes controller-shield-on {
+  from { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-sky) 52%, transparent); }
+  to { box-shadow: 0 0 0 1px var(--color-sky); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .controller-shield[data-shield-active="true"] { animation: none; }
+}
+
+.controller-combat {
+  display: grid;
+  flex: 1;
+  grid-template:
+    "hud hud" auto
+    "aim aim" auto
+    "move fire" auto
+    "shield shield" auto
+    "feedback feedback" auto
+    "tools tools" auto / minmax(0, 1fr) minmax(0, 1fr);
+  align-content: space-between;
+  gap: .65rem .5rem;
+}
+.controller-hud { grid-area: hud; }
+.controller-aim { grid-area: aim; }
+.controller-move { grid-area: move; }
+.controller-fire { grid-area: fire; }
+.controller-shield { grid-area: shield; }
+.controller-feedback { grid-area: feedback; }
+.controller-tools { grid-area: tools; min-width: 0; }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .controller-theme:has([data-controller-mode="live"]) { position: relative; }
+  .controller-theme:has([data-controller-mode="live"]) .controller-theme-toolbar {
+    position: absolute;
+    z-index: 1;
+    inset: max(.3rem, env(safe-area-inset-top)) max(.5rem, env(safe-area-inset-right)) auto auto;
+    padding: 0;
+  }
+  .controller-console[data-controller-mode="live"] {
+    max-width: 75rem;
+    min-height: 100dvh;
+    padding: max(.3rem, env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right))
+      max(.45rem, env(safe-area-inset-bottom)) max(.6rem, env(safe-area-inset-left));
+  }
+  [data-controller-mode="live"] .controller-header {
+    margin-bottom: .35rem;
+    min-height: 2rem;
+    padding: 0 5rem .3rem 0;
+  }
+  [data-controller-mode="live"] .controller-mode { visibility: hidden; }
+
+  .controller-combat {
+    grid-template:
+      "move hud fire" auto
+      "move aim fire" auto
+      "move tools shield" auto
+      "move feedback shield" minmax(0, auto) /
+      minmax(0, 1fr) minmax(10.5rem, 1.45fr) minmax(0, 1fr);
+    align-content: center;
+    gap: .35rem clamp(.5rem, 2vw, 1.5rem);
+  }
+  .controller-combat .controller-pad {
+    width: min(100%, clamp(5.5rem, 37dvh, 10.5rem));
+  }
+  .controller-combat .controller-pad + span { font-size: .65rem; }
+  .controller-move { align-self: center; }
+  .controller-fire { align-self: end; }
+  .controller-shield {
+    align-self: start;
+    justify-self: center;
+    min-height: 44px;
+    width: min(100%, 10.5rem);
+    padding-inline: .65rem;
+  }
+  .controller-tools {
+    max-height: max(3.15rem, calc(100dvh - 14rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .controller-feedback { min-height: 0; padding: 0; line-height: 1.15; }
+  .controller-feedback:empty { display: none; }
+  .controller-hud > :last-child { flex-wrap: wrap; }
+}

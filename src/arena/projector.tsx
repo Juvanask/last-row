@@ -6,6 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useRef, useState } from "react";
 import { runRpc } from "@/game/client";
 import type { Effect, Frame, Snapshot } from "@/game/contracts";
+import { roundClock } from "@/game/round-clock";
 import { rowStyle } from "@/game/row-style";
 import { useMatch } from "@/game/use-match";
 import { createArenaAudio, type SoundCue } from "./sound";
@@ -15,6 +16,53 @@ const ArenaScene = dynamic(() => import("./scene").then((module) => module.Arena
   ssr: false,
   loading: () => <div className="arena-calibration" aria-hidden="true" />,
 });
+
+function ProjectorTimer({ startedAt, serverTime, replay }: {
+  startedAt: string | null;
+  serverTime: string;
+  replay: boolean;
+}) {
+  const [elapsedSinceFrame, setElapsedSinceFrame] = useState(0);
+  useEffect(() => {
+    setElapsedSinceFrame(0);
+    if (replay) return;
+    const receivedAt = performance.now();
+    const timer = window.setInterval(() => setElapsedSinceFrame(Math.min(2_000, performance.now() - receivedAt)), 125);
+    return () => window.clearInterval(timer);
+  }, [serverTime, replay]);
+
+  const time = roundClock(startedAt, Date.parse(serverTime) + elapsedSinceFrame);
+  return (
+    <div>
+      <span>Round clock</span>
+      <strong role="timer" aria-label="Round time remaining" className={time.secondsLeft <= 15 ? "arena-storm-clock" : ""}>
+        {time.display}
+      </strong>
+      {time.stormIn > 0 && <span>Storm moves in {time.stormIn}s</span>}
+    </div>
+  );
+}
+
+type Callout = { title: string; detail?: string; tone: "green" | "blue" | "red" | "pink" | "amber"; key: string };
+
+function getCallout(frame: Frame, names: Map<string, string>): Callout | null {
+  const key = frame.sequence;
+  const effects = frame.effects;
+  if (effects.some((event) => event.kind === "started")) return { title: "FIGHT", tone: "green", key };
+  if (effects.some((event) => event.kind === "final_three")) return { title: "FINAL THREE", tone: "amber", key };
+
+  const featured = effects.find((event) => event.kind === "betrayed")
+    ?? effects.find((event) => event.kind === "eliminated")
+    ?? effects.find((event) => event.kind === "shot" && event.blocked);
+  if (!featured) return null;
+
+  const detail = describe(featured, names).detail;
+  if (featured.kind === "betrayed") return { title: "BETRAYAL", tone: "pink", detail, key };
+  if (featured.kind === "eliminated") return {
+    title: featured.cause === "cascade" ? "CHAIN REACTION" : "ROW DELETED", tone: "red", detail, key,
+  };
+  return { title: "SHIELD BLOCK", tone: "blue", detail, key };
+}
 
 type Entry = { label: string; detail: string; color: string; cue?: SoundCue };
 const integer = new Intl.NumberFormat("en", { minimumIntegerDigits: 2 });
@@ -129,6 +177,9 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
   const [sound, setSound] = useState(false);
   const [activity, setActivity] = useState<Array<Entry & { key: string }>>([]);
   const [starting, setStarting] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [callout, setCallout] = useState<Callout | null>(null);
+  const countdownTimer = useRef<number | null>(null);
   const [failure, setFailure] = useState("");
   const audio = useRef<ReturnType<typeof createArenaAudio> | null>(null);
   const names = useRef(new Map<string, string>());
@@ -142,11 +193,20 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
     names.current.clear();
     seen.current = null;
     setActivity([]);
+    setCountdown(null);
+    setStarting(false);
+    setCallout(null);
+    return () => {
+      if (countdownTimer.current !== null) window.clearInterval(countdownTimer.current);
+      countdownTimer.current = null;
+    };
   }, [matchId]);
   useEffect(() => {
     for (const player of snapshot?.players ?? []) names.current.set(player.id, player.name);
     if (!frame || seen.current === frame.sequence) return;
     seen.current = frame.sequence;
+    const spotlight = getCallout(frame, names.current);
+    if (spotlight) setCallout(spotlight);
     const entries = frame.effects.map((effect, index) => ({ ...describe(effect, names.current), key: frame.sequence + "/" + index }));
     if (entries.length === 0) return;
     setActivity((previous) => [...entries.reverse(), ...previous].slice(0, 8));
@@ -167,12 +227,9 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
     setSound(true);
   }
 
-  async function start() {
-    if (!matchId || starting) return;
-    setStarting(true);
-    setFailure("");
+  async function commitStart(id: string) {
     try {
-      const result = await runRpc("start_match", { p_match_id: matchId, p_command_id: commandId() });
+      const result = await runRpc("start_match", { p_match_id: id, p_command_id: commandId() });
       if (!result.ok) setFailure(result.code === "too_few_players" ? "At least two players must join." : "Could not start the match.");
       else await refresh?.();
     } catch (cause) {
@@ -182,18 +239,40 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
     }
   }
 
+  function start() {
+    if (!matchId || starting || countdownTimer.current !== null) return;
+    setStarting(true);
+    setFailure("");
+    setCountdown(3);
+    const deadline = performance.now() + 3_000;
+    countdownTimer.current = window.setInterval(() => {
+      const left = Math.ceil((deadline - performance.now()) / 1_000);
+      if (left > 0) {
+        setCountdown(left);
+        return;
+      }
+      if (countdownTimer.current !== null) window.clearInterval(countdownTimer.current);
+      countdownTimer.current = null;
+      setCountdown(null);
+      void commitStart(matchId);
+    }, 60);
+  }
+
   const lobby = snapshot?.match.status === "lobby";
   const finished = snapshot?.match.status === "finished";
   const players = snapshot?.players ?? [];
   const winner = players.find((player) => player.id === snapshot?.match.winnerId);
-  const serverElapsed = snapshot?.match.startedAt
-    ? Math.max(0, (Date.parse(snapshot.serverTime) - Date.parse(snapshot.match.startedAt)) / 1000)
-    : 0;
-  const time = Math.max(0, Math.ceil(150 - serverElapsed));
+
 
   return (
     <main className="projector">
       <div className="projector-grain" aria-hidden="true" />
+      {countdown !== null && lobby && (
+        <div className="arena-countdown" role="status">
+          <span>Match starts in</span>
+          <strong key={countdown}>{countdown}</strong>
+        </div>
+      )}
       {snapshot && !lobby && <div className="arena-scene"><ArenaScene snapshot={snapshot} frame={frame} /></div>}
 
       <header className="arena-header">
@@ -217,7 +296,7 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
             <h1>LAST ROW<br /><em>STANDING</em></h1>
             {!replay && <p>Scan to join the battle.</p>}
             {!replay && snapshot.viewer.role === "host" && (
-              <button className="arena-start" onClick={() => void start()} disabled={starting || players.length < 2}>
+              <button className="arena-start" onClick={start} disabled={starting || players.length < 2}>
                 {starting ? "Starting…" : "Start match"} <span aria-hidden="true">↗</span>
               </button>
             )}
@@ -238,9 +317,14 @@ export function ProjectorView({ snapshot, frame, replay = false, room, error, re
         <>
           <div className="arena-round">
             <div><span>Surviving rows</span><strong>{integer.format(players.length)}</strong></div>
-            <div><span>Storm closes</span><strong className="arena-storm-clock">{integer.format(Math.floor(time / 60))}:{integer.format(time % 60)}</strong></div>
+            {!finished && <ProjectorTimer startedAt={snapshot.match.startedAt} serverTime={snapshot.serverTime} replay={replay} />}
           </div>
-          {activity[0]?.detail === "Final three" && !finished && <div className="arena-final-three" key={activity[0].key}>FINAL THREE</div>}
+          {callout && !finished && (
+            <div className="arena-callout" key={callout.key} data-tone={callout.tone}>
+              <strong>{callout.title}</strong>
+              {callout.detail && <span>{callout.detail}</span>}
+            </div>
+          )}
           {finished && winner && (
             <section className="arena-winner" aria-live="polite">
               <span>{rowStyle(winner.id, winner.character).symbol} SELECT WINNER</span>

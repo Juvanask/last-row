@@ -191,3 +191,67 @@
   left: 50%;
   transform: translateX(-50%);
 }
+
+.arena-countdown, .arena-callout {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.arena-countdown {
+  inset: 0;
+  background: radial-gradient(ellipse, #04100ef5 0%, #04060ad0 38%, transparent 78%);
+  color: var(--color-supabase);
+}
+.arena-countdown > span, .arena-callout > span {
+  font: 600 clamp(.8rem, 1.7vw, 1.3rem) var(--font-sql);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #f0f7f3;
+}
+.arena-countdown strong, .arena-callout strong {
+  font: 400 clamp(3.5rem, 10vw, 10rem)/1 var(--font-display);
+  text-shadow: 0 0 45px currentColor, 0 5px 25px #04060a;
+}
+.arena-countdown strong {
+  font-size: clamp(7rem, 24vw, 18rem);
+  animation: arena-count-beat 1s ease-out both;
+}
+.arena-callout {
+  inset: 28% 0 auto;
+  gap: .75rem;
+  padding: 1rem;
+  color: var(--color-supabase);
+  animation: arena-callout-hit 1.55s cubic-bezier(.17,.83,.33,1) both;
+}
+.arena-callout[data-tone="red"] { color: var(--color-signal); }
+.arena-callout[data-tone="blue"] { color: var(--color-sky); }
+.arena-callout[data-tone="pink"] { color: var(--color-alliance); }
+.arena-callout[data-tone="amber"] { color: var(--color-amber); }
+.arena-callout span {
+  background: #04060adb;
+  padding: .35rem .7rem;
+  border-radius: .35rem;
+}
+@keyframes arena-count-beat {
+  0% { opacity: .3; transform: scale(1.25); }
+  20% { opacity: 1; transform: scale(1); }
+  88% { opacity: 1; transform: scale(.95); }
+  100% { opacity: .25; transform: scale(.93); }
+}
+@keyframes arena-callout-hit {
+  0% { opacity: 0; transform: translateY(1rem) scale(.9); }
+  16%, 63% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-.75rem) scale(1); }
+}
+@keyframes arena-callout-fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-countdown strong { animation: none; }
+  .arena-callout { animation: arena-callout-fade 1.55s linear both; }
+}
