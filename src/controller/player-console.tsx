@@ -5,6 +5,7 @@ import type { PlayerState, Result, Snapshot, Viewer } from "@/game/contracts";
 import { roundClock } from "@/game/round-clock";
 import { rowStyle } from "@/game/row-style";
 import { errorMessage, sendCommand } from "./commands";
+import { PilotPortrait } from "./pilot-portrait";
 import { ChargeControl, Joystick } from "./touch-controls";
 
 type ConsoleProps = {
@@ -119,7 +120,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
   if (match.status === "lobby") {
     return shell("LOBBY", (
       <section className="my-auto py-10 text-center">
-        {player && <div className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl border border-white/20 bg-white/10 text-4xl" aria-hidden>{rowStyle(player.id, player.character).symbol}</div>}
+        {player && <div className="mx-auto mb-5"><PilotPortrait style={rowStyle(player.id, player.character)} /></div>}
         <h1 className="break-words font-display text-6xl uppercase">{player?.name ?? "In the lobby"}</h1>
         <p className="mt-5 text-white/65">Waiting for the host.</p>
         <p className="mt-2 text-sm text-white/65 landscape:hidden">Turn your phone sideways for controller mode.</p>
@@ -157,7 +158,7 @@ export function PlayerConsole({ snapshot, error, refresh, onLeave }: ConsoleProp
       <section className={`controller-hud rounded-2xl border p-3 ${beyondStorm ? "border-signal/55 bg-signal/10" : "border-white/15 bg-white/5"}`}>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/10 text-xl">{signature.symbol}</span>
+            <PilotPortrait style={signature} compact />
             <div className="min-w-0">
               <h1 className="truncate font-display text-2xl uppercase">{player.name}</h1>
               <p className="font-sql text-[10px] tracking-wider text-white/65 uppercase">{signature.name} row</p>

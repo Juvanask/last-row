@@ -2,11 +2,12 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ensureGameSession, getGameClient, runRpc } from "@/game/client";
+import { GameRpcError, ensureGameSession, getGameClient, runRpc } from "@/game/client";
 import { rowStyles, type Character } from "@/game/row-style";
 import { useMatch } from "@/game/use-match";
 import { commandId, errorMessage } from "./commands";
 import { ControllerTheme } from "./theme";
+import { PilotPortrait } from "./pilot-portrait";
 import { PlayerConsole } from "./player-console";
 
 const roomPattern = /^[A-Z2-9]{6}$/;
@@ -78,9 +79,13 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
       if (joinAttempt.current?.room !== code || joinAttempt.current.handle !== name || joinAttempt.current.character !== character) {
         joinAttempt.current = { room: code, handle: name, character, id: commandId() };
       }
-      const result = await runRpc("join_match_character", {
-        p_room_code: code, p_name: name, p_command_id: joinAttempt.current.id, p_character: character,
-      });
+      const args = { p_room_code: code, p_name: name, p_command_id: joinAttempt.current.id };
+      const result = await runRpc("join_match_character", { ...args, p_character: character })
+        .catch((error: unknown) => {
+          // Older deployments can still seat the player through the original RPC.
+          if (error instanceof GameRpcError && error.code === "PGRST202") return runRpc("join_match", args);
+          throw error;
+        });
       if (result.ok) {
         roomStorage(code, result.data.matchId);
         setMatchId(result.data.matchId);
@@ -93,8 +98,17 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
         joinAttempt.current = null;
         setProblem(result.code === "wrong_phase" ? "This match has already started." : errorMessage[result.code]);
       }
-    } catch {
-      setProblem("Could not reach the match. Try joining again.");
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : null;
+      if (code === "over_request_rate_limit" || code === "over_email_send_rate_limit") {
+        setProblem("Too many sign-ins from this network. Wait a moment or switch to cellular data.");
+      } else if (code === "anonymous_provider_disabled" || code === "signup_disabled") {
+        setProblem("Player sign-ins are disabled. Tell the host.");
+      } else if (error instanceof GameRpcError && error.code) {
+        setProblem(`The game server couldn't complete this join (${error.code}). Tell the host.`);
+      } else {
+        setProblem("Could not reach the match. Check your connection and try again.");
+      }
     } finally {
       joinInProgress.current = false;
       setJoining(false);
@@ -139,12 +153,12 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
                 maxLength={20} required onChange={(event) => setHandle(event.target.value)} />
             </label>
             <fieldset className="grid grid-cols-3 gap-2">
-              <legend className="mb-2 text-sm font-medium">Choose a character</legend>
+              <legend className="mb-2 text-sm font-medium">Choose a pilot</legend>
               {rowStyles.map((style) => (
                 <button key={style.key} type="button" aria-pressed={style.key === character}
-                  className="grid min-h-12 place-items-center rounded-lg border border-white/15 bg-white/5 p-2 text-xs aria-pressed:border-supabase aria-pressed:bg-supabase/10"
+                  className="pilot-card grid min-w-0 justify-items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-1 py-2 text-xs font-bold aria-pressed:border-supabase aria-pressed:bg-supabase/10"
                   onClick={() => setCharacter(style.key)}>
-                  <span aria-hidden className="text-xl leading-none">{style.symbol}</span>
+                  <PilotPortrait style={style} />
                   {style.name}
                 </button>
               ))}

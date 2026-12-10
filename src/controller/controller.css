@@ -148,3 +148,62 @@
   .controller-feedback:empty { display: none; }
   .controller-hud > :last-child { flex-wrap: wrap; }
 }
+
+.pilot-card { transition: border-color .15s, background-color .15s; }
+.pilot-card:focus-visible { outline: 2px solid var(--color-supabase); outline-offset: 2px; }
+.pilot-portrait {
+  --helmet-shape: polygon(22% 5%, 78% 5%, 96% 28%, 91% 73%, 68% 96%, 32% 96%, 9% 73%, 4% 28%);
+  --visor-shape: polygon(0 0, 100% 0, 86% 76%, 50% 100%, 14% 76%);
+  display: inline-grid;
+  position: relative;
+  width: 3.5rem;
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+  isolation: isolate;
+  border-radius: .7rem;
+  background: radial-gradient(ellipse at 50% 78%, color-mix(in srgb, var(--pilot-color) 38%, #101822), #101822 73%);
+}
+.pilot-portrait[data-compact="true"] { width: 2.25rem; border-radius: .5rem; }
+.pilot-helmet {
+  display: block;
+  position: relative;
+  width: 74%;
+  height: 74%;
+  clip-path: var(--helmet-shape);
+  background: linear-gradient(145deg, #e1f6ff 4%, var(--pilot-color) 37%, #2b3445 84%);
+}
+.pilot-helmet::after {
+  content: "";
+  position: absolute;
+  inset: 11% 10% 10%;
+  clip-path: var(--helmet-shape);
+  background: linear-gradient(153deg, #526276 4%, #152233 50%, #0a111a 90%);
+}
+.pilot-visor {
+  position: absolute;
+  z-index: 1;
+  inset: 34% 15% 38%;
+  clip-path: var(--visor-shape);
+  background: linear-gradient(120deg, #fff, var(--pilot-color) 42%, #273b5a);
+}
+.pilot-portrait[data-helmet="nova"] {
+  --helmet-shape: polygon(12% 2%, 38% 18%, 62% 18%, 88% 2%, 94% 60%, 72% 91%, 50% 100%, 28% 91%, 6% 60%);
+  --visor-shape: polygon(0 0, 50% 33%, 100% 0, 88% 67%, 50% 100%, 12% 67%);
+}
+.pilot-portrait[data-helmet="flux"] {
+  --helmet-shape: polygon(50% 0, 85% 12%, 100% 38%, 92% 78%, 72% 94%, 28% 94%, 8% 78%, 0 38%, 15% 12%);
+  --visor-shape: polygon(0 25%, 16% 0, 84% 0, 100% 25%, 94% 90%, 6% 90%);
+}
+.pilot-portrait[data-helmet="ember"] {
+  --helmet-shape: polygon(0 19%, 32% 29%, 43% 0, 57% 0, 68% 29%, 100% 19%, 93% 76%, 72% 95%, 28% 95%, 7% 76%);
+  --visor-shape: polygon(0 15%, 50% 46%, 100% 15%, 88% 88%, 50% 66%, 12% 88%);
+}
+.pilot-portrait[data-helmet="pulse"] {
+  --helmet-shape: polygon(6% 10%, 94% 10%, 100% 24%, 100% 75%, 76% 94%, 24% 94%, 0 75%, 0 24%);
+  --visor-shape: polygon(0 22%, 34% 22%, 34% 0%, 66% 0%, 66% 22%, 100% 22%, 100% 82%, 0 82%);
+}
+.pilot-portrait[data-helmet="orbit"] {
+  --helmet-shape: polygon(24% 0, 76% 0, 100% 34%, 88% 88%, 50% 100%, 12% 88%, 0 34%);
+  --visor-shape: polygon(0 2%, 100% 2%, 92% 58%, 58% 58%, 58% 100%, 42% 100%, 42% 58%, 8% 58%);
+}

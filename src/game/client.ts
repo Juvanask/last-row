@@ -13,12 +13,19 @@ export function getGameClient() {
   return client;
 }
 
+export class GameRpcError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+    this.name = "GameRpcError";
+  }
+}
+
 export async function runRpc<Name extends keyof Rpc>(
   name: Name,
   args: Rpc[Name]["args"],
 ): Promise<Rpc[Name]["result"]> {
   const { data, error } = await getGameClient().rpc(name, args);
-  if (error) throw new Error(error.message);
+  if (error) throw new GameRpcError(error.message, error.code);
   return data as Rpc[Name]["result"];
 }
 

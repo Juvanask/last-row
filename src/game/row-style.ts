@@ -1,10 +1,10 @@
 export const rowStyles = [
-  { key: "volt", name: "Volt", symbol: "✦", color: "#46e6a3" },
-  { key: "nova", name: "Nova", symbol: "◆", color: "#aa9aff" },
-  { key: "flux", name: "Flux", symbol: "≋", color: "#6adfff" },
-  { key: "ember", name: "Ember", symbol: "▲", color: "#ffad70" },
-  { key: "pulse", name: "Pulse", symbol: "◉", color: "#ff87ba" },
-  { key: "orbit", name: "Orbit", symbol: "✶", color: "#e6dc65" },
+  { key: "volt", name: "Interceptor", symbol: "✦", color: "#46e6a3" },
+  { key: "nova", name: "Wraith", symbol: "◆", color: "#aa9aff" },
+  { key: "flux", name: "Scout", symbol: "≋", color: "#6adfff" },
+  { key: "ember", name: "Ronin", symbol: "▲", color: "#ffad70" },
+  { key: "pulse", name: "Sentinel", symbol: "◉", color: "#ff87ba" },
+  { key: "orbit", name: "Vanguard", symbol: "✶", color: "#e6dc65" },
 ] as const;
 
 export type Character = typeof rowStyles[number]["key"];
