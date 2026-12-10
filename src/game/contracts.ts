@@ -92,6 +92,10 @@ type Command<Args = object> = {
 };
 
 export interface Rpc {
+  create_match: {
+    args: Record<string, never>;
+    result: Result<{ matchId: UUID; roomCode: string }>;
+  };
   join_match: {
     args: { p_room_code: string; p_name: string; p_command_id: UUID };
     result: Result<{ matchId: UUID; playerId: UUID }>;

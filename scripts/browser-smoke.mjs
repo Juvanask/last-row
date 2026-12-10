@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomInt } from "node:crypto";
 import { chromium, devices } from "playwright";
 import pg from "pg";
 
@@ -11,8 +10,6 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
-const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const room = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
 const errors = [];
 let matchId;
 
@@ -36,17 +33,13 @@ async function charge(page, ms) {
 try {
   const host = await open({ viewport: { width: 1280, height: 720 } });
   await host.goto(`${APP_URL}/host`);
-  await host.getByRole("button", { name: "Get host user ID" }).click();
-  const identity = host.getByLabel("Host user ID");
-  await identity.waitFor();
-  const { rows } = await db.query(
-    "insert into game_private.matches (room_code, host_user_id) values ($1, $2) returning id",
-    [room, await identity.inputValue()],
-  );
-  matchId = rows[0].id;
-  await host.getByLabel("Match UUID").fill(matchId);
-  await host.getByLabel("Room code").fill(room);
-  await host.getByRole("button", { name: "Open projector" }).click();
+  await host.getByRole("button", { name: "Create Match" }).click();
+  await host.waitForURL("**/arena?*");
+  const params = new URL(host.url()).searchParams;
+  matchId = params.get("match");
+  const room = params.get("room");
+  assert.match(matchId, /^[a-f0-9-]{36}$/);
+  assert.match(room, /^[A-Z2-9]{6}$/);
   await host.getByRole("button", { name: "Start match" }).waitFor();
 
   const phones = [];

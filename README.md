@@ -14,12 +14,7 @@ npm ci
 npm run dev -- --hostname 0.0.0.0
 ```
 
-Open `/host` from the LAN address or deployed origin that phones can reach. Get the host user ID and provision a new match with a privileged SQL session. Enter the returned match UUID and room code on the host page.
-
-```sql
-insert into game_private.matches (room_code, host_user_id)
-values ('ARENA2', '<host-user-uuid>') returning id;
-```
+Open `/host` from the LAN address or deployed origin that phones can reach. Click **Create Match** to open the projector. The button reopens your current lobby or running match when you use the same browser session.
 
 Show the projector QR code and start with at least two players. Phones reconnect by reopening the same link with their existing browser session.
 

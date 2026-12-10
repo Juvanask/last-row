@@ -1,7 +1,7 @@
 import { runRpc } from "@/game/client";
 import type { ErrorCode, Rpc } from "@/game/contracts";
 
-type PlayerCommand = Exclude<keyof Rpc, "join_match" | "game_snapshot" | "tick_match" | "start_match">;
+type PlayerCommand = Exclude<keyof Rpc, "create_match" | "join_match" | "game_snapshot" | "tick_match" | "start_match">;
 
 export function commandId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
