@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GameRpcError, ensureGameSession, getGameClient, runRpc } from "@/game/client";
@@ -26,11 +27,13 @@ function roomStorage(room: string, value?: string | null) {
 }
 
 export function PlayClient() {
-  const scannedRoom = useSearchParams().get("room")?.trim().toUpperCase() ?? "";
-  return <ControllerTheme><Room scannedRoom={scannedRoom} /></ControllerTheme>;
+  const params = useSearchParams();
+  const solo = params.get("solo") === "1";
+  const scannedRoom = params.get("room")?.trim().toUpperCase() ?? "";
+  return <ControllerTheme><Room key={solo ? "solo" : "multiplayer"} scannedRoom={scannedRoom} solo={solo} /></ControllerTheme>;
 }
 
-function Room({ scannedRoom }: { scannedRoom: string }) {
+function Room({ scannedRoom, solo }: { scannedRoom: string; solo: boolean }) {
   const [room, setRoom] = useState(scannedRoom.slice(0, 6));
   const [handle, setHandle] = useState("");
   const [character, setCharacter] = useState<Character>("volt");
@@ -46,8 +49,8 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
     let active = true;
     async function restore() {
       try {
-        if (!roomPattern.test(scannedRoom)) return;
-        const cached = roomStorage(scannedRoom);
+        if (!solo && !roomPattern.test(scannedRoom)) return;
+        const cached = roomStorage(solo ? "solo" : scannedRoom);
         if (!cached || !matchPattern.test(cached)) return;
         const { data } = await getGameClient().auth.getSession();
         if (active && data.session) setMatchId(cached);
@@ -59,14 +62,35 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
     }
     void restore();
     return () => { active = false; };
-  }, [scannedRoom]);
+  }, [scannedRoom, solo]);
+
+  const soloRunning = snapshot?.match.solo && snapshot.match.status === "running";
+  useEffect(() => {
+    if (!matchId || !soloRunning) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function tick(id: string) {
+      const started = performance.now();
+      let pause = 200;
+      try {
+        const result = await runRpc("tick_match", { p_match_id: id });
+        if (!result.ok) pause = 800;
+        else if (!result.data.caughtUp) pause = 50;
+      } catch {
+        pause = 800;
+      }
+      if (active) timer = setTimeout(() => void tick(id), Math.max(25, pause - (performance.now() - started)));
+    }
+    void tick(matchId);
+    return () => { active = false; clearTimeout(timer); };
+  }, [matchId, soloRunning]);
 
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const code = room.trim().toUpperCase();
     const name = handle.trim();
     if (joinInProgress.current) return;
-    if (!roomPattern.test(code) || !name) {
+    if (!solo && (!roomPattern.test(code) || !name)) {
       setProblem("Enter a six-character room code and a handle.");
       return;
     }
@@ -76,6 +100,17 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
     setProblem("");
     try {
       await ensureGameSession();
+      if (solo) {
+        const result = await runRpc("start_solo", { p_name: name, p_character: character });
+        if (!result.ok) {
+          setProblem(errorMessage[result.code]);
+          return;
+        }
+        roomStorage("solo", result.data.matchId);
+        setMatchId(result.data.matchId);
+        return;
+      }
+
       if (joinAttempt.current?.room !== code || joinAttempt.current.handle !== name || joinAttempt.current.character !== character) {
         joinAttempt.current = { room: code, handle: name, character, id: commandId() };
       }
@@ -104,6 +139,8 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
         setProblem("Too many sign-ins from this network. Wait a moment or switch to cellular data.");
       } else if (code === "anonymous_provider_disabled" || code === "signup_disabled") {
         setProblem("Player sign-ins are disabled. Tell the host.");
+      } else if (solo && error instanceof GameRpcError && error.code === "PGRST202") {
+        setProblem("Solo mode hasn't been enabled on the game database yet.");
       } else if (error instanceof GameRpcError && error.code) {
         setProblem(`The game server couldn't complete this join (${error.code}). Tell the host.`);
       } else {
@@ -116,7 +153,7 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
   }
 
   function chooseRoom() {
-    roomStorage(room, null);
+    roomStorage(solo ? "solo" : room, null);
     setMatchId(null);
     setProblem("");
     joinAttempt.current = null;
@@ -129,7 +166,7 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
   return (
     <main className="relative flex min-h-[calc(100dvh-3rem)] items-center justify-center overflow-hidden px-5 py-8">
       <div className="relative w-full max-w-sm">
-        <p className="mb-4 font-sql text-xs tracking-[0.3em] text-supabase">PLAYER CONNECTION</p>
+        <p className="mb-4 font-sql text-xs tracking-[0.3em] text-supabase">{solo ? "SOLO VS BOTS" : "PLAYER CONNECTION"}</p>
         <h1 className="font-display text-[clamp(3rem,14vw,5rem)] leading-[0.97] uppercase">
           Last Row<br /><span className="text-supabase">Standing</span>
         </h1>
@@ -137,20 +174,20 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
           <div className="mt-10 space-y-4" aria-live="polite">
             <p>{error ? "Connection interrupted." : "Connecting to the arena…"}</p>
             {error && <button className={primaryButton} onClick={() => void refresh()}>Retry connection</button>}
-            {matchId && <button className={secondaryButton} onClick={chooseRoom}>Enter a room code</button>}
+            {matchId && <button className={secondaryButton} onClick={chooseRoom}>{solo ? "Back to setup" : "Enter a room code"}</button>}
           </div>
         ) : (
           <form className="mt-9 grid gap-4" onSubmit={join}>
-            <label className="grid gap-2 text-sm font-medium">
+            {!solo && <label className="grid gap-2 text-sm font-medium">
               Room code
               <input className={textInput + " font-sql tracking-[0.22em] uppercase"} value={room}
                 autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} required
                 onChange={(event) => setRoom(event.target.value.toUpperCase())} />
-            </label>
+            </label>}
             <label className="grid gap-2 text-sm font-medium">
               Handle
               <input className={textInput} value={handle} autoComplete="nickname" placeholder="Pick a name"
-                maxLength={20} required onChange={(event) => setHandle(event.target.value)} />
+                maxLength={20} required={!solo} onChange={(event) => setHandle(event.target.value)} />
             </label>
             <fieldset className="grid grid-cols-3 gap-2">
               <legend className="mb-2 text-sm font-medium">Choose a pilot</legend>
@@ -164,7 +201,9 @@ function Room({ scannedRoom }: { scannedRoom: string }) {
               ))}
             </fieldset>
             {problem && <p className="text-sm text-signal" role="status">{problem}</p>}
-            <button className={primaryButton} disabled={joining}>{joining ? "Joining…" : "Join match"}</button>
+            <button className={primaryButton} disabled={joining}>{joining ? "Starting…" : solo ? "Play vs 4 Bots" : "Join match"}</button>
+            <Link className="text-center text-sm font-semibold text-supabase underline-offset-4 hover:underline"
+              href={solo ? "/play" : "/play?solo=1"}>{solo ? "Join a multiplayer room" : "Play solo against bots"}</Link>
           </form>
         )}
       </div>

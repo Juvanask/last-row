@@ -127,7 +127,7 @@ export function PlayerConsole({ snapshot, frame, error, refresh, onLeave }: Cons
         <h1 className="break-words font-display text-[clamp(3rem,15vw,5.5rem)] leading-none uppercase">
           {viewerId === match.winnerId ? "You win" : stageWinner?.name ?? "Winner decided"}
         </h1>
-        <button className={actionButton + " mt-10 border-white/20"} onClick={onLeave}>Join another room</button>
+        <button className={actionButton + " mt-10 border-white/20"} onClick={onLeave}>{match.solo ? "Play again" : "Join another room"}</button>
       </section>
     ));
   }
@@ -180,7 +180,7 @@ export function PlayerConsole({ snapshot, frame, error, refresh, onLeave }: Cons
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`font-sql text-sm font-bold ${player.hp <= 30 ? "text-signal" : "text-supabase"}`}>{player.hp} HP</span>
-            <StormMap player={player} players={players} target={target ?? undefined} radius={match.stormRadius} danger={beyondStorm} />
+            <StormMap expanded={Boolean(match.solo)} player={player} players={players} target={target ?? undefined} radius={match.stormRadius} danger={beyondStorm} />
           </div>
         </div>
         <meter min={0} max={100} value={player.hp} aria-label="Health" className="sr-only" />
@@ -246,7 +246,8 @@ export function PlayerConsole({ snapshot, frame, error, refresh, onLeave }: Cons
   ));
 }
 
-function StormMap({ player, players, target, radius, danger }: {
+function StormMap({ expanded, player, players, target, radius, danger }: {
+  expanded: boolean;
   player: PlayerState;
   players: PlayerState[];
   target?: PlayerState;
@@ -255,7 +256,7 @@ function StormMap({ player, players, target, radius, danger }: {
 }) {
   return (
     <div role="img" aria-label={danger ? "You are outside the safe zone" : "You are inside the safe zone"}
-      className="relative grid size-10 shrink-0 place-items-center rounded-full border border-white/20 bg-arena">
+      className={`relative grid shrink-0 place-items-center rounded-full border border-white/20 bg-arena ${expanded ? "size-16 shadow-[inset_0_0_16px_#3ecf8e30]" : "size-10"}`}>
       <span aria-hidden className="absolute rounded-full border border-signal/80 bg-signal/15"
         style={{ width: `${Math.min(100, radius / 32 * 100)}%`, aspectRatio: 1 }} />
       <span aria-hidden className="absolute size-1.5 -translate-1/2 rounded-full bg-white transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"

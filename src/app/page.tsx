@@ -11,6 +11,7 @@ export default function Home() {
         </h1>
         <div className="mt-10 flex flex-wrap justify-center gap-3">
           <Link href="/play" className="border border-supabase bg-supabase px-7 py-3 font-bold text-arena hover:bg-white">Join a match</Link>
+          <Link href="/play?solo=1" className="border border-supabase/50 px-7 py-3 font-bold text-supabase hover:border-supabase">Solo vs Bots</Link>
           <Link href="/host" className="border border-white/25 px-7 py-3 font-bold hover:border-supabase">Host a match</Link>
         </div>
         <Link href="/replay" className="mt-6 text-sm text-white/65 hover:text-ghost">Play a recording</Link>

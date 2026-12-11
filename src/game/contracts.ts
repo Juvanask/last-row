@@ -19,6 +19,7 @@ export interface PlayerState {
 }
 
 export interface MatchState {
+  solo?: boolean;
   status: MatchStatus;
   startedAt: Instant | null;
   winnerId: UUID | null;
@@ -95,6 +96,10 @@ type Command<Args = object> = {
 };
 
 export interface Rpc {
+  start_solo: {
+    args: { p_name: string; p_character: Character };
+    result: Result<{ matchId: UUID; roomCode: string }>;
+  };
   create_match: {
     args: Record<string, never>;
     result: Result<{ matchId: UUID; roomCode: string }>;
