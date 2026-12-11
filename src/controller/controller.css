@@ -214,14 +214,14 @@
   border: 3px solid var(--color-supabase);
   border-radius: 50%;
   pointer-events: none;
-  animation: controller-fire-wave .38s ease-out both;
+  animation: controller-fire-wave .68s ease-out both;
 }
 @keyframes controller-fire-wave {
-  from { transform: scale(.85); opacity: 1; box-shadow: 0 0 1.3rem var(--color-supabase); }
+  0%, 30% { transform: scale(.93); opacity: 1; box-shadow: 0 0 1.75rem var(--color-supabase); }
   to { transform: scale(1.4); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .controller-shot-wave { animation: none; display: none; }
+  .controller-shot-wave { animation-name: controller-fire-fade; }
 }
 .controller-tools { display: grid; align-content: start; gap: .35rem; }
 .controller-roster summary { min-height: 2rem; }
@@ -297,4 +297,17 @@
   .controller-tools { display: grid; grid-template-columns: minmax(0, 1fr); max-height: max(5.1rem, calc(100dvh - 13rem)); }
   .controller-row-list { max-height: 4rem; }
   .controller-combat .controller-pad { width: min(100%, clamp(6rem, 42dvh, 10.5rem)); }
+}
+
+.controller-shot-wave b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #072219;
+  font: 400 clamp(1.15rem, 5vw, 2.1rem) var(--font-display);
+}
+@keyframes controller-fire-fade {
+  0%, 65% { opacity: 1; }
+  100% { opacity: 0; }
 }

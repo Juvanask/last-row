@@ -163,6 +163,7 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
   const pointer = useRef<number | "keyboard" | null>(null);
   const begin = useRef<Promise<boolean> | null>(null);
   const releasing = useRef(false);
+  const autoFire = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [heldSince, setHeldSince] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [firing, setFiring] = useState(0);
@@ -173,7 +174,6 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
   const canStart = ready && (firedAt === null || now - firedAt >= 1_250);
   const elapsed = now - (chargingSince ? Date.parse(chargingSince) : heldSince ?? now);
   const percentage = Math.min(100, Math.max(0, elapsed / 16));
-  const overheated = elapsed > 2_200;
   const callbacks = useRef({ onProblem, refresh, now, chargingSince, onAim, resolveTarget, lockedTargetId });
   const localHold = useRef<number | null>(null);
   useEffect(() => {
@@ -195,6 +195,7 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
           onProblem("Charge interrupted. Try again.");
           return false;
         });
+    autoFire.current = setTimeout(release, 1_600);
   }
 
   function aimAt(event: PointerEvent<HTMLButtonElement>) {
@@ -208,6 +209,8 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
 
   function release() {
     if (pointer.current === null) return;
+    if (autoFire.current !== null) clearTimeout(autoFire.current);
+    autoFire.current = null;
     pointer.current = null;
     const direction = aimRef.current;
     const lockedTarget = callbacks.current.lockedTargetId;
@@ -223,10 +226,12 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     setSubmitting(true);
     const heldMs = localHold.current === null ? 0 : performance.now() - localHold.current;
     localHold.current = null;
-    if (heldMs >= 200) setFiring((pulse) => pulse + 1);
+    setFiring((pulse) => pulse + 1);
     void (async () => {
       try {
         if (!await started) return;
+        // A tap still fires. Let the server's charge reach its minimum first.
+        if (heldMs < 230) await new Promise<void>((resolve) => setTimeout(resolve, 230));
         const result = direction || lockedTarget
           ? await sendCommand("release_charge_aimed", matchId, { p_target_id: targetId }).catch((error: unknown) => {
               if (error instanceof GameRpcError && error.code === "PGRST202") {
@@ -237,7 +242,7 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
             })
           : await sendCommand("release_charge", matchId, {});
         if (!result.ok) callbacks.current.onProblem(errorMessage[result.code]);
-        else if (heldMs >= 200 || callbacks.current.chargingSince) setFiredAt(callbacks.current.now);
+        else setFiredAt(callbacks.current.now);
         void callbacks.current.refresh();
       } catch {
         callbacks.current.onProblem("Fire request interrupted.");
@@ -255,6 +260,7 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", releaseWhenHidden);
     return () => {
+      if (autoFire.current !== null) clearTimeout(autoFire.current);
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", releaseWhenHidden);
     };
@@ -293,13 +299,13 @@ export function ChargeControl({ matchId, ready, chargingSince, now, refresh, onP
         data-active={holding}
         style={{
           "--charge-progress": `${percentage}%`,
-          backgroundImage: `conic-gradient(var(--color-${overheated ? "signal" : "supabase"}) var(--charge-progress), transparent 0%)`,
+          backgroundImage: "conic-gradient(var(--color-supabase) var(--charge-progress), transparent 0%)",
         } as CSSProperties}>
         <span className="absolute inset-2 rounded-full border border-supabase/30 bg-arena" />
-        {firing > 0 && <span key={firing} aria-hidden className="controller-shot-wave"><span /></span>}
+        {firing > 0 && <span key={firing} aria-hidden className="controller-shot-wave"><span /><b>FIRE</b></span>}
         <span className="relative px-4 text-center font-display text-[clamp(1.2rem,5.8vw,2rem)] uppercase leading-tight text-supabase"
           style={aim ? { transform: `translate(${aim.x * 18}px, ${aim.y * 18}px)` } : undefined}>
-          {submitting ? "Firing" : overheated ? "Overheat" : aim ? "Aiming" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}
+          {submitting ? "Firing" : aim ? "Aiming" : holding || chargingSince ? "Release" : canStart ? "Hold to fire" : "Cooling"}
         </span>
       </button>
       <span className="font-sql text-xs tracking-[0.14em] text-supabase">AIM / FIRE</span>
